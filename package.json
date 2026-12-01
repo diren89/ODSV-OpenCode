@@ -1,0 +1,34 @@
+{
+  "name": "uebersicht",
+  "version": "0.5.3",
+  "displayName": "ODSV-OpenCode",
+  "description": "ODSV-OpenCode: Projektübersicht, Token-Verbrauch, ODSV-Theme und aufgeräumte Seitenleiste für OpenCode Desktop",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./gui-experimental": "./dist/gui-experimental.cjs"
+  },
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "extract-odsv": "node scripts/extract-odsv.mjs",
+    "test": "node --test --conditions=browser --experimental-strip-types src/status.test.ts src/sections.test.ts src/inbox-current.test.ts src/vcs.test.ts src/theme.test.ts src/usage.test.ts src/usage-data.test.ts src/usage-view.test.ts src/odsv-scope.test.ts src/orchestra.test.ts src/orchestra-nav.test.ts src/litellm.test.ts src/week-reactive.test.ts"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.4.0"
+  },
+  "devDependencies": {
+    "@opencode/client": "2.4.0",
+    "@types/node": "^22.0.0",
+    "solid-js": "^1.9.0",
+    "typescript": "^5.6.0",
+    "vite": "^7.0.0",
+    "vite-plugin-solid": "^2.11.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/diren89/ODSV-OpenCode.git"
+  },
+  "homepage": "https://github.com/diren89/ODSV-OpenCode"
+}
