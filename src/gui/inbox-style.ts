@@ -187,13 +187,14 @@ export const inboxCss = (currentLabel: string, searchLabel = "Suche") => `
    Die App führt sie in „Zuletzt“; die Zeilen werden innerhalb der Gruppe nach vorn sortiert und
    bekommen eine eigene Überschrift. Welche Zeilen dazugehören, setzt inbox-current.ts per
    data-ueb-current (bleibt, solange die Sitzung angesehen wird, und fällt 2 s nach dem Abwählen weg). */
-[data-slot=sidebar-inbox] [aria-labelledby$="-recent"]:has([data-ueb-current]) > div:not([id]) { display: contents; }
+/* :not([data-ueb-sub]): die Subagenten-Knoten (sidebar-subagents.tsx) behalten ihre Box und ihre order. */
+[data-slot=sidebar-inbox] [aria-labelledby$="-recent"]:has([data-ueb-current]) > div:not([id]):not([data-ueb-sub]) { display: contents; }
 [data-slot=sidebar-inbox] [aria-labelledby$="-recent"]:has([data-ueb-current]) {
   gap: 2px;
 }
 [data-slot=sidebar-inbox] [aria-labelledby$="-recent"]:has([data-ueb-current])::before {
   content: ${JSON.stringify(currentLabel)};
-  order: 0;
+  order: -1000000; /* vor allen (ggf. negativen) Zeilen-Order der Projektgruppen, siehe sidebar-groups.ts */
   display: flex;
   align-items: center;
   height: 22px;
@@ -210,7 +211,7 @@ export const inboxCss = (currentLabel: string, searchLabel = "Suche") => `
 }
 
 [data-slot=sidebar-inbox] [aria-labelledby$="-recent"]:has([data-ueb-current]) [id$="-recent"] {
-  order: 2;
+  order: 2; /* zwischen den „aktuellen“ Zeilen (negativ) und den übrigen (ab 10) */
   margin-top: 12px;
   padding-top: 10px;
   height: 32px;
@@ -220,5 +221,64 @@ export const inboxCss = (currentLabel: string, searchLabel = "Suche") => `
 [data-slot=sidebar-inbox] [aria-labelledby$="-recent"]:has([data-ueb-current]) [data-slot=sidebar-inbox-item] { order: 3; }
 /* Nach der allgemeinen Zeilenregel und spezifischer, damit sie gewinnt. */
 [data-slot=sidebar-inbox] [aria-labelledby$="-recent"]:has([data-ueb-current]) [data-slot=sidebar-inbox-item][data-ueb-current] { order: 1; }
-[data-slot=sidebar-inbox] [aria-labelledby$="-recent"]:has([data-ueb-current]) > :not([id]):not([data-slot]):last-child { order: 4; }
+[data-slot=sidebar-inbox] [aria-labelledby$="-recent"]:has([data-ueb-current]) > :not([id]):not([data-slot]):last-child { order: 1000000; }
+/* 8) Nach Projekt gruppieren (sidebar-groups.ts): Reihenfolge per Inline-order, Überschrift als ::before an der ersten Zeile
+   jeder Gruppe (Attribut data-ueb-group-head; nur wenn der Abschnitt Sitzungen aus mindestens 2 Projekten hat).
+   Die Überschrift sitzt im Rand über der Zeile (margin-top) und nimmt keine Klicks an: ein Klick darauf trifft die Zeile nicht.
+   Läufe zeigen „Hauptprojekt › Lauf“ vor dem Projektnamen der Zeile (data-ueb-run), ohne den App-Text zu überschreiben. */
+[data-slot=sidebar-inbox] [data-slot=sidebar-inbox-item][data-ueb-group-head] { position: relative; margin-top: 20px; }
+[data-slot=sidebar-inbox] [data-slot=sidebar-inbox-item][data-ueb-group-head]::before {
+  content: attr(data-ueb-group-head);
+  position: absolute; top: -17px; inset-inline: 8px; height: 14px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
+  font-size: 10px; line-height: 14px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--v2-text-text-faint);
+}
+/* Läufe: Name der Zeile 2 durch „Hauptprojekt › Lauf“ ersetzen – der App-Text bleibt im DOM (font-size 0), die Zeichenkette kommt aus dem Attribut. */
+[data-slot=sidebar-inbox] [data-slot=sidebar-inbox-item][data-ueb-run] span.truncate { font-size: 0; }
+/* attr() liest das Attribut am Pseudo-Element-Besitzer (dem Span), nicht an der Zeile: der Beobachter setzt es deshalb am Span (data-ueb-run-label). */
+[data-slot=sidebar-inbox] [data-slot=sidebar-inbox-item] span.truncate[data-ueb-run-label]::before { content: attr(data-ueb-run-label); font-size: 13px; }
+[data-slot=sidebar-inbox] [data-slot=sidebar-inbox-item][data-ueb-group-head]:first-child { margin-top: 20px; }
+/* 9) Subagenten unter der Haupt-Sitzung (gui/sidebar-subagents.tsx): eigene Knoten auf Abschnittsebene. Damit sie im Flex-Fluss des
+   Abschnitts neben den Zeilen liegen und per order sortiert werden, wird der Zeilencontainer der App aufgelöst; der Abstand zwischen
+   den Zeilen (gap-0.5 = 2px im Container) geht dabei auf den Abschnitts-Abstand über und wird hier ausgeglichen. Eine Zeile liegt
+   bei order = Vielfaches von 10, ihr Aufklapper bei +1 (Schalter und Liste sind ein Knoten). */
+[data-slot=sidebar-inbox] [role=group]:has(> :is([data-ueb-sub], [data-ueb-runs])) > div:not([id]):not([data-ueb-sub]):not([data-ueb-runs]) { display: contents; }
+[data-slot=sidebar-inbox] [role=group]:has(> :is([data-ueb-sub], [data-ueb-runs])) { gap: 2px; }
+[data-slot=sidebar-inbox] [role=group]:has(> :is([data-ueb-sub], [data-ueb-runs])) > [id$="-recent"],
+[data-slot=sidebar-inbox] [role=group]:has(> :is([data-ueb-sub], [data-ueb-runs])) > [id$="-needs"],
+[data-slot=sidebar-inbox] [role=group]:has(> :is([data-ueb-sub], [data-ueb-runs])) > [id$="-working"],
+[data-slot=sidebar-inbox] [role=group]:has(> :is([data-ueb-sub], [data-ueb-runs])) > [id$="-archived"],
+[data-slot=sidebar-inbox] [role=group]:has(> :is([data-ueb-sub], [data-ueb-runs])) > [id$="-drafts"] { margin-bottom: 6px; }
+[data-ueb-sub] { display: flex; flex-direction: column; min-width: 0; padding-inline-start: 24px; }
+/* Aufklapper einer Gruppe ohne Hauptzeile trägt die Überschrift (wie die erste Zeile einer Gruppe). */
+[data-ueb-runs][data-ueb-group-head] { position: relative; margin-top: 20px; }
+[data-ueb-runs][data-ueb-group-head]::before { content: attr(data-ueb-group-head); position: absolute; top: -17px; inset-inline: 8px; height: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; font-size: 10px; line-height: 14px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--v2-text-text-faint); }
+.uebersicht-sub-toggle {
+  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 22px; padding: 0 8px 0 0; border: 0; border-radius: 6px; background: transparent;
+  color: var(--v2-text-text-faint); font: inherit; font-size: 11px; line-height: 16px; text-align: start; cursor: pointer; min-width: 0;
+}
+.uebersicht-sub-toggle:hover { color: var(--v2-text-text-base); }
+.uebersicht-sub-toggle:focus-visible, .uebersicht-sub-item:focus-visible { outline: 2px solid var(--v2-border-border-focus); outline-offset: -2px; }
+.uebersicht-sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uebersicht-sub-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.uebersicht-sub-list > li { padding-inline-start: calc(var(--ueb-depth, 0) * 12px); min-width: 0; }
+.uebersicht-sub-item {
+  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 22px; padding: 0 8px 0 4px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--v2-text-text-muted); font: inherit; font-size: 12px; line-height: 16px; text-align: start; cursor: pointer; min-width: 0;
+}
+.uebersicht-sub-item:hover { background: var(--v2-overlay-simple-overlay-hover, transparent); color: var(--v2-text-text-base); }
+.uebersicht-sub-agent { flex: none; font-weight: 600; color: var(--v2-text-text-base); }
+.uebersicht-sub-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uebersicht-sub-time { flex: none; font-variant-numeric: tabular-nums; color: var(--v2-text-text-faint); }
+/* 10) Läufe (Kinderprojekte, Hilfsläufe) unter ihrem Hauptprojekt (sidebar-groups.ts, sidebar-runs.tsx).
+   Eingeklappt: die App-Zeilen bleiben im DOM, werden aber ausgeblendet (display: none; wartende Läufe bekommt das Attribut nie).
+   Aufgeklappt: eingerückt mit Linie. Die Subagenten-Knoten der Läufe (order = Zeile + 1) rücken mit, damit sie direkt unter ihrer Zeile stehen. */
+[data-slot=sidebar-inbox] [data-slot=sidebar-inbox-item][data-ueb-run-hidden] { display: none; }
+[data-slot=sidebar-inbox] [data-slot=sidebar-inbox-item][data-ueb-run-row]:not([data-ueb-run-hidden]) { margin-inline-start: 14px; width: calc(100% - 14px); box-shadow: inset 2px 0 0 var(--v2-border-border-muted, transparent); }
+[data-ueb-runs] { display: flex; flex-direction: column; min-width: 0; padding-inline-start: 8px; }
+.uebersicht-runs-toggle { padding-inline-start: 4px; }
+/* Der Subagenten-Knoten eines Laufs steht direkt unter der Lauf-Zeile (order +1): zusätzlich einrücken. */
+[data-slot=sidebar-inbox] [data-ueb-sub][data-ueb-run-sub] { margin-inline-start: 14px; }
+[data-slot=sidebar-inbox] [data-ueb-sub][data-ueb-run-sub-hidden] { display: none; }
 `

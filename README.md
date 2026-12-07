@@ -1,14 +1,14 @@
 # ODSV-OpenCode
 
-Plugin und Theme für **OpenCode Desktop** (getestet mit v2.4.3), gestaltet nach dem ODSV-Design-System (https://github.com/diren89/odsv).
+Plugin und Theme für **OpenCode Desktop** (getestet mit v2.4.4), gestaltet nach dem ODSV-Design-System (https://github.com/diren89/odsv).
 
 | Funktion | Aufruf |
 |---|---|
-| **Theme „ODSV“** (dunkel und hell) | Einstellungen › Darstellung › Theme |
-| **Projektübersicht**: Karten mit Live-Status, Abschnitte, Drag & Drop | ⌘⇧U |
-| **Orchestrierung**: laufende Sitzungen und Subagenten projektübergreifend als Kacheln, live mitlesen und eingreifen | ⌘⇧J |
-| **Token-Verbrauch**: laufende Woche, Tage, größte Verbraucher, Wochenbudget, Diagramme aus ODSV | ⌘⇧K |
-| **Aufgeräumte Seitenleiste**: Buttons oben, Abschnitt „Aktuell“, Menü ☰ und Wochenleiste unten | Layout „Inbox“ |
+| **Theme „ODSV“**, dunkel und hell | Einstellungen › Darstellung › Theme |
+| **Projektübersicht**: Karten mit Live-Status, Abschnitte, Drag & Drop. Unterprojekte (z. B. Messläufe) erscheinen unter ihrem Hauptprojekt. | ⌘⇧U |
+| **Orchestrierung**: laufende Sitzungen und Subagenten projektübergreifend als Kacheln. Live mitlesen und eingreifen. | ⌘⇧J |
+| **Token-Verbrauch**: laufende Woche, Tage, größte Verbraucher, Wochenbudget. Diagramme aus ODSV. | ⌘⇧K |
+| **Aufgeräumte Seitenleiste**: Buttons oben, Abschnitt „Aktuell“, Sitzungen nach Projekt gruppiert. Läufe und Subagenten klappbar unter ihrer Sitzung. Menü ☰ und Wochenleiste unten. | Layout „Inbox“ |
 | Zähler für wartende Sitzungen und Erinnerung nach 2 Minuten | Titelleiste / Systemmeldung |
 
 ## Installation mit einem Prompt
@@ -17,7 +17,12 @@ In OpenCode eingeben:
 
 > Installiere das Plugin https://github.com/diren89/ODSV-OpenCode nach der Anleitung in INSTALL-AGENT.md.
 
-Der Agent klont das Repo nach `~/opencode-plugins/uebersicht`, trägt es in `~/.config/opencode/opencode.json` ein (mit Backup), prüft es und nennt dir die Einstellungen.
+Der Agent:
+
+1. klont das Repo nach `~/opencode-plugins/uebersicht`,
+2. trägt es in `~/.config/opencode/opencode.json` ein (mit Backup),
+3. prüft die Installation,
+4. nennt dir die nötigen Einstellungen.
 
 Ohne Agent:
 
@@ -26,13 +31,13 @@ git clone https://github.com/diren89/ODSV-OpenCode ~/opencode-plugins/uebersicht
 # dann in ~/.config/opencode/opencode.json:  "plugins": ["/ABSOLUTER/PFAD/opencode-plugins/uebersicht"]
 ```
 
-Danach OpenCode Desktop neu starten. Node/npm ist nicht nötig, der fertige Build liegt in `dist/`.
+Danach OpenCode Desktop neu starten. Node und npm brauchst du nicht. Der fertige Build liegt in `dist/`.
 
 ## Gut zu wissen
 
-- **Ordner und ID heißen `uebersicht`.** Nicht umbenennen: Daran hängen deine gespeicherten Abschnitte und Einstellungen.
-- **Seitenleiste und Startseite** nutzen interne Merkmale der App. Nach einem App-Update können sie wegfallen; die App sieht dann aus wie ohne Plugin, nichts geht kaputt. Übersicht, Orchestrierung, Token-Verbrauch und Theme nutzen die offizielle Plugin-Schnittstelle.
-- **Kosten** sind aus Listenpreisen geschätzt. Wer ein LiteLLM-Gateway nutzt, bekommt den Wochenverbrauch aus dessen Schlüssel-Ausgaben. Der Abruf läuft im Hauptprozess, und der Schlüssel verlässt ihn nie.
+- **Ordner und ID heißen `uebersicht`.** Nicht umbenennen. Deine gespeicherten Abschnitte und Einstellungen hängen an diesem Namen.
+- **Seitenleiste und Startseite** nutzen interne Merkmale der App. Nach einem App-Update können sie wegfallen. Die App sieht dann aus wie ohne Plugin, und nichts geht kaputt. Übersicht, Orchestrierung, Token-Verbrauch und Theme nutzen die offizielle Plugin-Schnittstelle.
+- **Kosten** sind aus Listenpreisen geschätzt. Nutzt du ein LiteLLM-Gateway, kommt der Wochenverbrauch aus den Ausgaben deines Schlüssels. Der Abruf läuft im Hauptprozess. Der Schlüssel verlässt den Hauptprozess nie.
 - **Orchestrierung** wirkt auf echte Sitzungen: Freigeben, Stoppen und Senden handeln sofort.
 
 ## Aktualisieren
@@ -45,13 +50,15 @@ Danach die App neu starten.
 
 ## Entfernen
 
-Den Pfad aus `"plugins"` in `~/.config/opencode/opencode.json` löschen, das Theme zurückstellen und die App neu starten.
+1. Den Pfad aus `"plugins"` in `~/.config/opencode/opencode.json` löschen.
+2. Das Theme zurückstellen.
+3. Die App neu starten.
 
 ## Entwicklung
 
 ```bash
 npm install
-npx tsc --noEmit && npm test && npx vite build
+npm run check   # Typprüfung, Tests, Build und Rauchtest (startet setup() wie die App)
 ```
 
 Technische Details: [docs/TECHNIK.md](docs/TECHNIK.md).

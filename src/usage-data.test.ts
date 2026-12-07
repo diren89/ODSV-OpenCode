@@ -76,3 +76,22 @@ test("toLite übernimmt die Felder der Statistik", () => {
   assert.equal(lite.cost, 9)
   assert.equal(lite.models[0]!.model.id, "m")
 })
+
+test("Loader: mehrere Projekte (Hauptprojekt und Unterprojekte) werden addiert; ein Aufruf je Projekt", async () => {
+  const seen: (string | undefined)[] = []
+  const t = (n: number) => ({ input: n, output: 0, reasoning: 0, cache: { read: 0, write: 0 } })
+  const client = {
+    experimental: { session: { stats: async (input: { project?: string }) => { seen.push(input.project); return { sessions: 1, subagents: 0, prompts: 1, steps: 1, tokens: t(input.project === "p2" ? 10 : 1), cost: input.project === "p2" ? 2 : 1, models: [] } } } },
+    project: { list: async () => [] },
+    session: { list: async (input: { project?: string }) => ({ data: [{ id: `s-${input.project}`, projectID: input.project, cost: 1, tokens: t(1), time: { created: 1, updated: 2 } }], cursor: {} }) },
+  }
+  const now = new Date(2026, 11, 2, 12)
+  const loader = createUsageLoader(client as never, "Europe/Berlin", () => now)
+  const days = periodDays("7", now)
+  const data = await loader.load(days, ["p1", "p2"])
+  assert.equal(data.whole.cost, 3)
+  assert.equal(data.whole.tokens.input, 11)
+  assert.deepEqual([...new Set(seen)].sort(), ["p1", "p2"])
+  assert.equal(data.sessions.length, 2, "Sitzungen beider Projekte")
+  assert.equal(data.projects.length, 0, "bei Auswahl keine Projektliste")
+})

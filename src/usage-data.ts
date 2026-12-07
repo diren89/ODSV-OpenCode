@@ -9,6 +9,7 @@ import {
   emptyStats,
   isFuture,
   rangeOf,
+  sumStats,
   type DayStats,
   type Range,
   type SessionUsage,
@@ -95,6 +96,8 @@ export interface UsageData {
 export interface ProjectRef {
   id: string
   name: string
+  /** Wurzelordner (für den Projektbaum). */
+  canonical: string
 }
 
 export function createUsageLoader(client: OpenCodeClient, timezone: string, now: () => Date = () => new Date()) {
@@ -120,6 +123,7 @@ export function createUsageLoader(client: OpenCodeClient, timezone: string, now:
             .map((project) => ({
               id: project.id,
               name: project.name || project.canonical.split(/[\\/]/).filter(Boolean).pop() || project.id,
+              canonical: project.canonical,
             })),
         ),
       PROJECTS_TTL,
@@ -161,23 +165,30 @@ export function createUsageLoader(client: OpenCodeClient, timezone: string, now:
     /** Gesamtstatistik eines Bereichs (ein Aufruf). Bereiche ohne heute bleiben dauerhaft im Cache; `fresh` lädt neu. */
     stats,
     /** `compare`: Tage des Vorzeitraums; ohne Angabe gleich viele Tage unmittelbar davor. */
-    async load(days: readonly Date[], project: string | undefined, compare?: readonly Date[]): Promise<UsageData> {
+    /**
+     * `project`: ein Projekt, mehrere (Hauptprojekt samt seiner Unterprojekte: die Werte werden addiert, höchstens 6
+     * Aufrufe gleichzeitig dank gemeinsamer Warteschlange) oder `undefined` für alle.
+     */
+    async load(days: readonly Date[], project: string | readonly string[] | undefined, compare?: readonly Date[]): Promise<UsageData> {
       const range = rangeOf(days)
       const previousRange = rangeOf(compare ?? previousDays(days))
-      const list = project ? [] : await projects()
+      const ids = project === undefined ? undefined : typeof project === "string" ? [project] : [...project]
+      const list = ids ? [] : await projects()
+      // Mehrere Projekte: je Projekt ein Aufruf, Summe. Ein Projekt: wie bisher.
+      const total = async (r: Range): Promise<StatsLite> => (ids ? sumStats(await Promise.all(ids.map((id) => stats(r, id)))) : stats(r, undefined))
       const [whole, previous, perDay, byProject, all] = await Promise.all([
-        stats(range, project),
-        stats(previousRange, project),
+        total(range),
+        total(previousRange),
         Promise.all(
           days.map((date) =>
             // Künftige Tage (Rest der laufenden Woche) sind leer und werden nicht abgefragt.
             isFuture(date, now())
               ? Promise.resolve<DayStats>({ date, stats: emptyStats() })
-              : stats(dayRange(date), project).then((s): DayStats => ({ date, stats: s })),
+              : total(dayRange(date)).then((s): DayStats => ({ date, stats: s })),
           ),
         ),
         Promise.all(list.map((ref) => stats(range, ref.id).then((s): ProjectUsage => ({ id: ref.id, name: ref.name, stats: s })))),
-        sessions(project),
+        ids ? Promise.all(ids.map((id) => sessions(id))).then((lists) => lists.flat()) : sessions(undefined),
       ])
       return { asOf: now(), days: perDay, range, whole, previous, previousRange, projects: byProject, sessions: all }
     },

@@ -1,5 +1,6 @@
 import type { OpenCodeClient } from "@opencode/client"
 import { buildOverview, type Overview, type ProjectLite, type SessionLite } from "./status.ts"
+import { aliasTree, buildTree, displayName, hideableNames, inferHome, mergeAliases, type ProjectRef, type SessionRef } from "./project-tree.ts"
 
 type Info = Awaited<ReturnType<OpenCodeClient["session"]["get"]>>
 
@@ -19,7 +20,19 @@ const quiet = <T>(promise: Promise<T>, fallback: T): Promise<T> => promise.catch
  * Lädt Projekte, Wurzelsitzungen, laufende Sitzungen und offene Freigaben/Rückfragen.
  * `known` sind Sitzungen mit offener Freigabe laut App-Daten (ctx.servers.get("sidecar").data).
  */
-export async function loadOverview(client: OpenCodeClient, known: string[]): Promise<Overview> {
+export interface OverviewOptions {
+  /** Alles flach zeigen (Schalter „Unterprojekte anzeigen“). */
+  flat?: boolean
+  helperName?: string
+  /** Echte Pfade (Symlinks aufgelöst) zu Projektpfaden, aus dem Hauptprozess. Ohne Angabe wird nicht zusammengeführt. */
+  realPaths?: Readonly<Record<string, string>>
+}
+
+/** Temp-Ordner des Servers (nur einmal je Fenster erfragt); schlägt die Abfrage fehl, bleiben die Pfadmuster. */
+let tmpDir: Promise<string | undefined> | undefined
+const tempOf = (client: OpenCodeClient) => (tmpDir ??= client.server.info().then((info) => info.paths.tmp, () => undefined))
+
+export async function loadOverview(client: OpenCodeClient, known: string[], options: OverviewOptions = {}): Promise<Overview> {
   const [projects, page, active] = await Promise.all([
     client.project.list(),
     client.session.list({ limit: 200, archived: false, parentID: "null" }),
@@ -55,5 +68,18 @@ export async function loadOverview(client: OpenCodeClient, known: string[]): Pro
     .filter((project) => project.time.archived === undefined)
     .map((project) => ({ id: project.id, canonical: project.canonical, name: project.name, icon: project.icon, time: { active: project.time.active } }))
 
-  return buildOverview({ sessions: [...sessions.values()], projects: list, running, waiting, limit: 3 })
+  // Projektbaum: Läufe unter ihr Hauptprojekt. Sitzungen für Regel 2 (Elternsitzung): alle bekannten, auch nachgeladene Eltern.
+  const refs: SessionRef[] = [...sessions.values()].map((session) => ({ id: session.id, projectID: session.projectID, parentID: session.parentID }))
+  // Alias-Projekte (derselbe Ordner unter zwei Pfaden) zusammenführen: Der Baum arbeitet mit echten Pfaden, Alias-Ids verhalten sich
+  // wie ihr kanonisches Projekt.
+  const merged = mergeAliases(list, options.realPaths ?? {})
+  const baseTree = buildTree(merged.projects, refs.map((ref) => ({ ...ref, projectID: merged.aliasOf.get(ref.projectID) ?? ref.projectID })), { home: inferHome(merged.projects), tmp: await tempOf(client) })
+  const tree = aliasTree(baseTree, merged.aliasOf)
+  // Namen für die App-Startseite: alle Projekte der Liste, nicht nur die mit Sitzungen.
+  const refsOfProjects: ProjectRef[] = list.map((project) => ({ id: project.id, canonical: project.canonical, name: project.name }))
+  const hideable = [...hideableNames(refsOfProjects, tree)]
+  // Baumdaten je Projekt für die Seitenleiste (Zeile → Projekt → Hauptprojekt, Namen).
+  const treeInfo: Record<string, { main: string; helper: boolean; name: string; child: boolean }> = {}
+  for (const project of refsOfProjects) treeInfo[project.id] = { main: tree.mainOf(project.id), helper: tree.isHelper(project.id), name: displayName(project), child: tree.parentOf(project.id) !== undefined }
+  return buildOverview({ sessions: [...sessions.values()], projects: list, running, waiting, limit: 3, tree, flat: options.flat, helperName: options.helperName, hideable, treeInfo })
 }

@@ -98,6 +98,8 @@ export interface TopRow {
   cacheRead: number
   /** Nur bei Sitzungen: Id zum Öffnen. */
   sessionId?: string
+  /** Unterzeilen (Kinder eines Hauptprojekts); die Summen der Zeile enthalten sie bereits. */
+  children?: TopRow[]
   /** Sammelzeile „Sonstige“. */
   other?: boolean
   /** Anzahl zusammengefasster Einträge (nur Sammelzeile). */
@@ -119,6 +121,53 @@ export const modelRows = (models: readonly ModelUsage[]): TopRow[] =>
   models.map((item) => row(`${item.model.providerID}/${item.model.id}#${item.model.variant ?? ""}`, modelLabel(item.model), item.cost, item.tokens))
 export const projectRows = (projects: readonly { id: string; name: string; stats: StatsLite }[]): TopRow[] =>
   projects.filter((project) => project.stats.steps > 0 || project.stats.cost > 0).map((project) => row(project.id, project.name, project.stats.cost, project.stats.tokens))
+
+/** Minimal benötigte Form des Projektbaums (kompatibel mit `Tree` aus project-tree.ts). */
+export interface TreeShape {
+  mainOf(projectID: string): string
+  isHelper(projectID: string): boolean
+}
+export const HELPERS_ID = "__helpers"
+
+/**
+ * Projektzeilen mit Unterzeilen: Kinder (und Hilfsläufe) werden in ihr Hauptprojekt gerechnet und erscheinen als `children`.
+ * Hilfsläufe bilden die Sammelzeile `HELPERS_ID` (mit `helperName`). Reihenfolge und Anteile richten sich nach den Hauptzeilen.
+ */
+export function groupedProjectRows(
+  projects: readonly { id: string; name: string; stats: StatsLite }[],
+  tree: TreeShape | undefined,
+  helperName: string,
+): TopRow[] {
+  const flat = projectRows(projects)
+  if (!tree) return flat
+  const byKey = new Map<string, TopRow>()
+  const order: string[] = []
+  for (const item of flat) {
+    const key = tree.isHelper(item.key) ? HELPERS_ID : tree.mainOf(item.key)
+    const own = key === item.key
+    let main = byKey.get(key)
+    if (!main) {
+      const base = flat.find((x) => x.key === key)
+      main = { ...(base ?? { key, label: key === HELPERS_ID ? helperName : item.label, cost: 0, tokens: 0, cacheRead: 0 }), children: [] }
+      if (key === HELPERS_ID) main.label = helperName
+      // Hauptzeile enthält schon ihre eigenen Werte (aus `flat`); Kinder kommen oben drauf.
+      byKey.set(key, main)
+      order.push(key)
+    }
+    if (!own) {
+      main.cost += item.cost
+      main.tokens += item.tokens
+      main.cacheRead += item.cacheRead
+      main.children!.push({ ...item })
+    }
+  }
+  for (const key of order) {
+    const main = byKey.get(key)!
+    if (main.children!.length === 0) delete main.children // ohne Kinder keine Unterzeilen
+    else main.children!.sort((a, b) => b.cost - a.cost)
+  }
+  return order.map((key) => byKey.get(key)!)
+}
 export const sessionRows = (roots: readonly RootUsage[], untitled: string): TopRow[] =>
   roots.map((root) => row(root.id, root.title || untitled, root.cost, root.tokens, { sessionId: root.id }))
 export const agentRows = (agents: readonly AgentUsage[]): TopRow[] => agents.map((agent) => row(agent.agent, agent.agent, agent.cost, agent.tokens))

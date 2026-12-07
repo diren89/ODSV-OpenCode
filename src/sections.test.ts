@@ -31,6 +31,10 @@ const group = (projectID: string, waiting = 0): Group => ({
   running: 0,
   unread: 0,
   activeAt: 0,
+  children: [],
+  childRunning: 0,
+  childWaiting: 0,
+  childUnread: 0,
 })
 const state = (extra: Partial<SectionsState> = {}): SectionsState => ({
   sections: [

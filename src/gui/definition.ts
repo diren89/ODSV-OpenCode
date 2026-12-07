@@ -36,6 +36,22 @@ const OrchestraSchema = Schema.Struct({
 })
 
 // Einstellungen der Token-Seite: Wochenbudget in USD, 0 = automatisch (Durchschnitt der letzten vier vollen Wochen).
+// Projektbaum: „Unterprojekte anzeigen“ (Standard: gruppiert, also aus) und eingeklappter Zustand der Karten „Hilfsläufe“.
+const TreeSchema = Schema.Struct({
+  showChildren: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  helpersOpen: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /** Seitenleiste nach Projekt gruppieren (Standard an). */
+  sidebarGroups: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  /** Subagenten unter der Haupt-Sitzung in der Seitenleiste anzeigen (Standard an). */
+  sidebarSubagents: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  /** Haupt-Sitzungen, deren Subagenten-Liste aufgeklappt ist (höchstens 200; Standard: eingeklappt). */
+  subOpen: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  /** Aufgeklappte Lauf-Gruppen der Seitenleiste (Schlüssel „Abschnitt|Hauptprojekt“; höchstens 200; Standard: eingeklappt). */
+  runsOpen: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  /** Von der Nutzerin aufgeklappte Hauptprojekte (Projekt-Ids). */
+  open: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+})
+
 const UsageSchema = Schema.Struct({
   weeklyBudget: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
 })
@@ -43,6 +59,7 @@ const UsageSchema = Schema.Struct({
 export const definition = Plugin.define({
   stores: {
     usage: Store.global(UsageSchema, { weeklyBudget: 0 }),
+    tree: Store.global(TreeSchema, { showChildren: false, helpersOpen: false, sidebarGroups: true, sidebarSubagents: true, subOpen: [], runsOpen: [], open: [] }),
     sections: Store.global(SectionsSchema, { sections: [], assign: {}, unsortedCollapsed: false, order: {} }),
     orchestra: Store.global(OrchestraSchema, { layout: "main", pins: [], splits: { main: 0.6, col: 0.5, row: 0.5 }, group: "all", project: "all", cols: [], stack: [] }),
   },
@@ -278,6 +295,32 @@ export const definition = Plugin.define({
       "week.budget.auto.none": "no full week with usage yet",
       "week.budget.invalid": "Enter a positive number, or choose Automatic.",
       "week.budget.apply": "Apply",
+      "tree.helpers": "Helper runs",
+      "tree.children.one": "{{count}} subproject / run",
+      "tree.children.other": "{{count}} subprojects / runs",
+      "tree.helper.count.one": "{{count}} helper run",
+      "tree.helper.count.other": "{{count}} helper runs",
+      "tree.in.children": "In subprojects",
+      "tree.in": "in {{main}}",
+      "tree.show": "Show subprojects separately",
+      "tree.show.hint": "By default, runs and helper runs are grouped under their main project.",
+      "tree.hidden.suffix": " subprojects hidden",
+      "command.sidebar": "Group sidebar by project",
+      "command.sidebar.description": "Turn grouping of the sidebar sessions by project on or off",
+      "sidebar.on": "Sidebar grouped by project",
+      "sidebar.off": "Sidebar grouping off",
+      "command.subs": "Show subagents in the sidebar",
+      "command.subs.description": "Turn the collapsible subagent list under each session in the sidebar on or off",
+      "runs.count.one": "{{count}} run",
+      "runs.count.other": "{{count}} runs",
+      "sub.on": "Subagents shown in the sidebar",
+      "sub.off": "Subagents hidden in the sidebar",
+      "sub.count.one": "{{count}} subagent",
+      "sub.count.other": "{{count}} subagents",
+      "sub.running.one": "{{count}} running",
+      "sub.running.other": "{{count}} running",
+      "sub.failed.one": "{{count}} failed",
+      "sub.failed.other": "{{count}} failed",
       "nav.search": "Search",
       "nav.menu": "ODSV-Navigation: Token usage, Home, Automations, Settings",
       "chip.waiting": "Waiting",
@@ -540,6 +583,32 @@ export const definition = Plugin.define({
       "week.budget.auto.none": "noch keine volle Woche mit Verbrauch",
       "week.budget.invalid": "Gib eine positive Zahl ein oder wähle Automatisch.",
       "week.budget.apply": "Übernehmen",
+      "tree.helpers": "Hilfsläufe",
+      "tree.children.one": "{{count}} Unterprojekt / Lauf",
+      "tree.children.other": "{{count}} Unterprojekte / Läufe",
+      "tree.helper.count.one": "{{count}} Hilfslauf",
+      "tree.helper.count.other": "{{count}} Hilfsläufe",
+      "tree.in.children": "In Unterprojekten",
+      "tree.in": "in {{main}}",
+      "tree.show": "Unterprojekte einzeln anzeigen",
+      "tree.show.hint": "Standard: Läufe und Hilfsläufe stehen unter ihrem Hauptprojekt.",
+      "tree.hidden.suffix": " Unterprojekte ausgeblendet",
+      "command.sidebar": "Seitenleiste nach Projekt gruppieren",
+      "command.sidebar.description": "Gruppierung der Sitzungen in der Seitenleiste nach Projekt ein- oder ausschalten",
+      "sidebar.on": "Seitenleiste nach Projekt gruppiert",
+      "sidebar.off": "Gruppierung der Seitenleiste aus",
+      "command.subs": "Subagenten in der Seitenleiste anzeigen",
+      "command.subs.description": "Die aufklappbare Liste der Subagenten unter jeder Sitzung in der Seitenleiste ein- oder ausschalten",
+      "runs.count.one": "{{count}} Lauf",
+      "runs.count.other": "{{count}} Läufe",
+      "sub.on": "Subagenten in der Seitenleiste angezeigt",
+      "sub.off": "Subagenten in der Seitenleiste ausgeblendet",
+      "sub.count.one": "{{count}} Subagent",
+      "sub.count.other": "{{count}} Subagenten",
+      "sub.running.one": "{{count}} läuft",
+      "sub.running.other": "{{count}} laufen",
+      "sub.failed.one": "{{count}} fehlgeschlagen",
+      "sub.failed.other": "{{count}} fehlgeschlagen",
       "nav.search": "Suche",
       "nav.menu": "ODSV-Navigation: Token-Verbrauch, Startseite, Automatisierungen, Einstellungen",
       "chip.waiting": "Wartet",

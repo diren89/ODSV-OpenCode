@@ -5,12 +5,21 @@ import { createVcsCache } from "./vcs.ts"
 import { definition } from "./gui/definition.ts"
 import { inboxCss } from "./gui/inbox-style.ts"
 import { watchInbox } from "./gui/inbox-current.ts"
+import { watchHomeProjects } from "./gui/home-children.ts"
+import { sectionKey, watchSidebarGroups } from "./gui/sidebar-groups.ts"
+import { createSubagentsView } from "./gui/sidebar-subagents.tsx"
+import { sessionIdOf, uniqueNames, type ProjectLookup } from "./sidebar-groups.ts"
+import type { Source } from "./gui/sidebar-groups.ts"
 import { toggleNav, watchNavMenu } from "./gui/nav-menu.ts"
 import { odsvScopedCss } from "./vendor/odsv/odsv-scoped.css.ts"
 import { createUsagePage } from "./usage-page.tsx"
 import { createOrchestraPage } from "./orchestra-page.tsx"
 import { createWeekBar } from "./week-bar.tsx"
 import { setupMain } from "./litellm-main.ts"
+import { setupPaths } from "./paths-main.ts"
+import { Paths } from "./paths-contract.ts"
+import { createSessionIndex } from "./sidebar-index.ts"
+import { createRunsView } from "./gui/sidebar-runs.tsx"
 import { css, homeStatusCss } from "./gui/style.ts"
 import odsv from "./gui/themes/odsv.json"
 import { odsvCss } from "./gui/themes/odsv-style.ts"
@@ -46,8 +55,13 @@ export default Plugin.define({
   // Hauptprozess: ruft den echten Verbrauch aus LiteLLM ab (Schlüssel und Dateizugriff nur dort). Das Fenster bekommt nur Zahlen.
   main(ctx) {
     setupMain(ctx)
+    setupPaths(ctx)
   },
   setup(ctx) {
+    // Zuerst: Mehrere Beiträge unten lesen state() sofort (die App wertet Style-Funktionen beim Hinzufügen aus).
+    const [state, setState] = createSignal<State>({ phase: "loading" })
+    // Wird weiter unten gesetzt; die Ereignis-Abos davor dürfen es lesen (zur Laufzeit gesetzt, nie vorab ausgewertet).
+    let subagentsRef: { notify(type: string): void } | undefined
     ctx.add(Style, css)
     ctx.add(Style, () => inboxCss(ctx.t("inbox.current"), ctx.t("nav.search")))
     // ODSV-Theme (Einstellungen › Darstellung › Theme) und Feinschliff, der nur bei aktivem Theme greift.
@@ -56,9 +70,77 @@ export default Plugin.define({
     // ODSV-Komponenten (Diagramme, Kennzahlen, Tabellen) nur innerhalb von .odsv-scope (Token-Seite).
     ctx.add(Style, odsvScopedCss)
     const stopInbox = watchInbox()
+    // Startseite der App: Unterprojekte und Hilfsläufe aus der Projektliste ausblenden (fragil, hängt an App-Interna).
+    const home = watchHomeProjects()
+    ctx.add(Style, () => {
+      // Der Beobachter bekommt Namen und Schalter, sobald sich Übersicht, Sprache oder Schalter ändern.
+      const current = state()
+      home.update(new Set(current.phase === "ready" ? current.overview.hideable : []), !ctx.stores.tree.value.showChildren, {
+        before: "",
+        after: ctx.t("tree.hidden.suffix"),
+      })
+      return undefined
+    })
+    // Seitenleiste (Inbox): Sitzungen nach Projekt gruppieren, Läufe unter dem Hauptprojekt. Zeile → Sitzung über `data-focus-key`,
+    // Sitzung → Projekt aus dem App-Speicher, Projekt → Hauptprojekt aus dem Baum der Übersicht. Ändert sich der Baum, ordnet der
+    // Beobachter neu. Ohne Baum (Übersicht noch nicht geladen) bleibt alles wie in der App.
+    // Sitzungsindex: Die Inbox der App füllt ihre Zeilen aus einer eigenen Abfrage, nicht aus dem App-Speicher; `data.session.get`
+    // ist für viele Zeilen leer. Der Index lädt die Wurzelsitzungen selbst und fehlende Einzelsitzungen nach (gecacht).
+    const [indexVersion, setIndexVersion] = createSignal(0)
+    const sessionIndex = createSessionIndex({
+      fetchRoots: async () => {
+        const page = await ctx.client.session.list({ limit: 200, archived: false, parentID: "null" })
+        return page.data.map((info) => ({ id: info.id, projectID: info.projectID, parentID: info.parentID }))
+      },
+      fetchOne: async (id) => {
+        const info = await ctx.client.session.get({ sessionID: id }).catch(() => undefined)
+        return info ? { id: info.id, projectID: info.projectID, parentID: info.parentID } : undefined
+      },
+      now: () => Date.now(),
+    })
+    const sidebarSource = (): Source => {
+      const current = state()
+      const info = current.phase === "ready" ? current.overview.tree : {}
+      indexVersion() // Änderungen des Index lösen eine Neuberechnung aus
+      const data = ctx.servers.get(SERVER)?.data
+      const lookup: ProjectLookup = {
+        projectOf: (sessionID) => data?.session.get(sessionID)?.projectID ?? sessionIndex.get(sessionID)?.projectID,
+        mainOf: (projectID) => info[projectID]?.main ?? projectID,
+        isChild: (projectID) => info[projectID]?.child === true,
+        isHelper: (projectID) => info[projectID]?.helper === true,
+        nameOf: (projectID) => info[projectID]?.name,
+      }
+      const names = uniqueNames(Object.entries(info).filter(([, item]) => !item.helper).map(([id, item]) => ({ id, name: item.name })))
+      const groups = ctx.stores.tree.value.sidebarGroups !== false && Object.keys(info).length > 0
+      // „order“ genügt, wenn nur die Subagenten-Knoten Platz unter ihren Zeilen brauchen; „off“, wenn beides aus ist.
+      const mode: Source["mode"] = groups ? "groups" : ctx.stores.tree.value.sidebarSubagents !== false ? "order" : "off"
+      const flat = ctx.stores.tree.value.showChildren
+      return { lookup, options: { flat, collapseRuns: !flat, runsOpen: new Set(ctx.stores.tree.value.runsOpen), helperName: ctx.t("tree.helpers"), byName: names }, mode }
+    }
+    // Subagenten unter ihrer Haupt-Sitzung: eigene Knoten außerhalb des Zeilencontainers (siehe gui/sidebar-subagents.tsx).
+    // Der Zeilencontainer wird dafür per CSS aufgelöst (display: contents, inbox-style.ts). Läufe: ein Aufklapper je Gruppe.
+    const subagents = createSubagentsView(ctx, { open: (id) => ctx.tabs.open({ server: SERVER, id }, { focus: true }) })
+    subagentsRef = subagents
+    const runs = createRunsView(ctx)
+    const sidebar = watchSidebarGroups(
+      { lookup: { projectOf: () => undefined, mainOf: (id) => id, isHelper: () => false, nameOf: () => undefined }, options: {}, mode: "off" },
+      {
+        after: (blocks) => {
+          runs.sync(blocks, sectionKey)
+          subagents.sync()
+          // Fehlende Sitzungen in den Index holen (einmal je neue Zeile); danach neu ordnen.
+          const ids = [...document.querySelectorAll("[data-slot=sidebar-inbox-item]")].map((row) => sessionIdOf(row.getAttribute("data-focus-key"))).filter((id): id is string => !!id)
+          void sessionIndex.ensure(ids).then((changed) => changed && setIndexVersion((value) => value + 1))
+        },
+      },
+    )
+    ctx.add(Style, () => {
+      // Läuft bei jeder Änderung von Übersicht, Sprache, Schaltern oder Index (die App wertet Style-Funktionen reaktiv aus).
+      sidebar.update(sidebarSource())
+      return undefined
+    })
     const stopNav = watchNavMenu()
 
-    const [state, setState] = createSignal<State>({ phase: "loading" })
     ctx.add(Style, () => {
       const current = state()
       if (current.phase !== "ready") return undefined
@@ -100,7 +182,10 @@ export default Plugin.define({
         const data = ctx.servers.get(SERVER)?.data
         // Die App synchronisiert offene Freigaben/Rückfragen bereits; sie dienen als zusätzliche Kandidaten.
         const known = data ? [...new Set([...data.session.permission.sessions(), ...data.session.form.sessions()])] : []
-        const overview = await loadOverview(ctx.client, known)
+        // Echte Pfade der Projekte (Symlink-Aliase): einmal je Laden, der Hauptprozess löst sie auf (nur Pfade, nichts Geheimes). Fehler: ohne Zusammenführen.
+        const projectPaths = await ctx.client.project.list().then((list) => list.map((project) => project.canonical)).catch(() => [] as string[])
+        const realPaths = projectPaths.length ? await ctx.main(Paths).resolve(projectPaths).catch(() => ({}) as Record<string, string>) : {}
+        const overview = await loadOverview(ctx.client, known, { flat: ctx.stores.tree.value.showChildren, helperName: ctx.t("tree.helpers"), realPaths })
         if (mine === generation) {
           setState({ phase: "ready", overview })
           remind(overview)
@@ -145,7 +230,14 @@ export default Plugin.define({
           "session.inbox.cancelled",
           "session.inbox.delivery.changed",
         ] as const
-        for (const type of events) onCleanup(data.on(type, schedule))
+        // Dieselben Ereignisse treiben die Übersicht und die Subagenten-Liste der Seitenleiste (gedrosselt, je Ziel).
+        for (const type of events)
+          onCleanup(
+            data.on(type, () => {
+              schedule()
+              subagentsRef?.notify(type)
+            }),
+          )
         schedule()
       },
     )
@@ -166,11 +258,12 @@ export default Plugin.define({
 
     const statusLabel = (status: Status) => ctx.t(`status.${status}`)
 
-    const SessionRow = (props: { entry: Entry; onOpen: (id: string) => void; project?: string }) => (
+    const SessionRow = (props: { entry: Entry; onOpen: (id: string) => void; project?: string; main?: string }) => (
       <button type="button" class="uebersicht-row" onClick={() => props.onOpen(props.entry.id)}>
         <span class="uebersicht-dot" data-status={props.entry.status} role="img" aria-label={statusLabel(props.entry.status)} />
         <span class="uebersicht-title">{props.entry.title || ctx.t("untitled")}</span>
         <Show when={props.project}>{(name) => <span class="uebersicht-sub">{name()}</span>}</Show>
+        <Show when={props.main}>{(main) => <span class="uebersicht-sub" title={ctx.t("tree.in", { main: main() })}>{ctx.t("tree.in", { main: main() })}</span>}</Show>
         <Show when={props.entry.via}>
           <span class="uebersicht-sub">{ctx.t("via")}</span>
         </Show>
@@ -227,6 +320,7 @@ export default Plugin.define({
 
     // ── Abschnitte ────────────────────────────────────────────────
     const store = ctx.stores.sections
+    const treeStore = ctx.stores.tree
     const newID = () =>
       typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
@@ -280,6 +374,12 @@ export default Plugin.define({
     const GroupCard = (props: { group: Group; view: SectionView; onOpen: (id: string) => void }) => {
       const ui = ctx.ui
       const assigned = () => store.value.assign[props.group.projectID]
+      // Aufgeklappt: von der Nutzerin je Hauptprojekt gemerkt; „Hilfsläufe“ eingeklappt, bis sie aufgeklappt wird.
+      const childrenOpen = () => (props.group.helper ? treeStore.value.helpersOpen : treeStore.value.open.includes(props.group.projectID))
+      const toggleOpen = (draft: { helpersOpen: boolean; open: string[] }) => {
+        if (props.group.helper) draft.helpersOpen = !draft.helpersOpen
+        else draft.open = draft.open.includes(props.group.projectID) ? draft.open.filter((id) => id !== props.group.projectID) : [...draft.open, props.group.projectID]
+      }
       const menu = () => {
         const sections = store.value.sections
         const current = sections.some((section) => section.id === assigned()) ? assigned() : undefined
@@ -362,8 +462,8 @@ export default Plugin.define({
         >
           <div
             class="uebersicht-card-head"
-            draggable={true}
-            title={ctx.t("project.drag")}
+            draggable={!props.group.helper}
+            title={props.group.helper ? undefined : ctx.t("project.drag")}
             onDragStart={(event) =>
               startDrag(event, { kind: "project", id: props.group.projectID }, event.currentTarget.parentElement)
             }
@@ -392,10 +492,13 @@ export default Plugin.define({
                 </span>
               </Show>
             </span>
-            <span class="uebersicht-menu">
-              <ui.Menu label={ctx.t("project.menu")} items={menu()} />
-            </span>
+            <Show when={!props.group.helper}>
+              <span class="uebersicht-menu">
+                <ui.Menu label={ctx.t("project.menu")} items={menu()} />
+              </span>
+            </Show>
           </div>
+          <Show when={!props.group.helper}>
           <div class="uebersicht-details">
             <Show when={props.group.directory}>
               {(directory) => (
@@ -416,15 +519,62 @@ export default Plugin.define({
               <span class="uebersicht-detail-extra">{ctx.plural("detail.sessions", props.group.total)}</span>
             </div>
           </div>
+          </Show>
           <div class="uebersicht-rows">
             <For each={props.group.shown}>{(entry) => <SessionRow entry={entry} onOpen={props.onOpen} />}</For>
             <Show when={props.group.more > 0}>
               <div class="uebersicht-more">{ctx.plural("more", props.group.more)}</div>
             </Show>
           </div>
+          <Show when={props.group.children.length > 0}>
+            <div class="uebersicht-children">
+              <button
+                type="button"
+                class="uebersicht-children-toggle"
+                aria-expanded={childrenOpen()}
+                onClick={() => treeStore.update((draft) => void toggleOpen(draft))}
+              >
+                <ui.Icon name={childrenOpen() ? "chevron-down" : "chevron-right"} size="small" />
+                <span>{ctx.plural(props.group.helper ? "tree.helper.count" : "tree.children", props.group.children.length)}</span>
+                <Show when={props.group.childWaiting > 0}>
+                  <span class="uebersicht-chip" data-kind="waiting" title={ctx.t("tree.in.children")}>
+                    <span class="uebersicht-dot" data-status="waiting" />
+                    {ctx.t("chip.waiting")} {props.group.childWaiting}
+                  </span>
+                </Show>
+                <Show when={props.group.childRunning > 0}>
+                  <span class="uebersicht-chip" data-kind="running" title={ctx.t("tree.in.children")}>
+                    <span class="uebersicht-dot" data-status="running" />
+                    {ctx.t("chip.running")} {props.group.childRunning}
+                  </span>
+                </Show>
+                <Show when={props.group.childUnread > 0}>
+                  <span class="uebersicht-chip" data-kind="unread" title={ctx.t("tree.in.children")}>
+                    <span class="uebersicht-dot" data-status="unread" />
+                    {ctx.t("chip.unread")} {props.group.childUnread}
+                  </span>
+                </Show>
+              </button>
+              <Show when={childrenOpen()}>
+                <For each={props.group.children}>
+                  {(child) => (
+                    <button type="button" class="uebersicht-child" disabled={!child.latest} onClick={() => child.latest && props.onOpen(child.latest)} title={child.name}>
+                      <span class="uebersicht-dot" data-status={child.status} role="img" aria-label={statusLabel(child.status)} />
+                      <span class="uebersicht-title">{child.name}</span>
+                      <span class="uebersicht-sub">{ctx.plural("detail.sessions", child.total)}</span>
+                      <span class="uebersicht-time">{relative(child.activeAt)}</span>
+                    </button>
+                  )}
+                </For>
+              </Show>
+            </div>
+          </Show>
         </section>
       )
     }
+
+    /** Leere Ansicht für die virtuelle Karte „Hilfsläufe“ (keine Abschnitts-Zuordnung, kein Ziehen). */
+    const helperView: SectionView = { id: "__helpers", name: "", collapsed: false, unsorted: true, heading: false, groups: [], projects: 0, waiting: 0 }
 
     const SectionBlock = (props: { view: SectionView; onOpen: (id: string) => void }) => {
       const ui = ctx.ui
@@ -556,7 +706,10 @@ export default Plugin.define({
           if (current) loadVcs(current)
         })
         const projectNames = createMemo(() => new Map((overview()?.groups ?? []).map((group) => [group.projectID, group.name])))
-        const views = createMemo(() => groupSections(overview()?.groups ?? [], store.value, ctx.t("section.unsorted"), {
+        // Die virtuelle Karte „Hilfsläufe“ gehört in keinen Abschnitt und lässt sich nicht ziehen: sie steht immer ganz am Ende.
+        const mains = () => (overview()?.groups ?? []).filter((group) => !group.helper)
+        const helperGroup = () => (overview()?.groups ?? []).find((group) => group.helper)
+        const views = createMemo(() => groupSections(mains(), store.value, ctx.t("section.unsorted"), {
             // Während eines Karten-Drags ist „Ohne Abschnitt“ immer als Ziel sichtbar.
             keepUnsorted: drag()?.kind === "project",
           }))
@@ -567,6 +720,18 @@ export default Plugin.define({
             size="x-large"
             footer={
               <>
+                <label class="uebersicht-tree-switch" title={ctx.t("tree.show.hint")}>
+                  <ui.Switch
+                    label={ctx.t("tree.show")}
+                    checked={treeStore.value.showChildren}
+                    onChange={(checked) => {
+                      treeStore.update((draft) => {
+                        draft.showChildren = checked
+                      })
+                      void refresh()
+                    }}
+                  />
+                </label>
                 <ui.Button variant="neutral" icon="plus" onClick={() => void createSection()}>
                   {ctx.t("section.add")}
                 </ui.Button>
@@ -604,11 +769,19 @@ export default Plugin.define({
                           <span class="uebersicht-count" data-warn>{ready().waiting.length}</span>
                         </div>
                         <For each={ready().waiting}>
-                          {(entry) => <SessionRow entry={entry} onOpen={go} project={projectNames().get(entry.projectID)} />}
+                          {(entry) => <SessionRow entry={entry} onOpen={go} project={projectNames().get(entry.projectID)} main={entry.main ? ready().names[entry.main] : undefined} />}
                         </For>
                       </section>
                     </Show>
                     <Index each={views()}>{(view) => <SectionBlock view={view()} onOpen={go} />}</Index>
+                    {/* „Hilfsläufe“: virtuelle Karte, immer ganz am Ende, außerhalb der Abschnitte (nicht ziehbar). */}
+                    <Show when={helperGroup()}>
+                      {(group) => (
+                        <div class="uebersicht-projects uebersicht-helpers">
+                          <GroupCard group={group()} view={helperView} onOpen={go} />
+                        </div>
+                      )}
+                    </Show>
                   </div>
                 )}
               </Match>
@@ -693,6 +866,46 @@ export default Plugin.define({
       (): TitlebarItem => ({ id: "tokens", label: ctx.t("tokens.title"), title: ctx.t("tokens.title"), icon: "window-analytics", run: () => usage.open() }),
     )
 
+    // ── Seitenleiste nach Projekt gruppieren: ein-/ausschalten ─────
+    ctx.add(
+      Command,
+      (): Command => ({
+        id: "sidebar.groups",
+        title: ctx.t("command.sidebar"),
+        description: ctx.t("command.sidebar.description"),
+        group: ctx.t("command.group"),
+        keywords: "seitenleiste sidebar projekt gruppieren group project inbox",
+        section: "navigation",
+        run: () => {
+          const next = ctx.stores.tree.value.sidebarGroups === false
+          ctx.stores.tree.update((draft) => {
+            draft.sidebarGroups = next
+          })
+          ctx.toast.show({ title: ctx.t(next ? "sidebar.on" : "sidebar.off"), variant: "success" })
+        },
+      }),
+    )
+
+    // ── Subagenten in der Seitenleiste: ein-/ausschalten ─────
+    ctx.add(
+      Command,
+      (): Command => ({
+        id: "sidebar.subagents",
+        title: ctx.t("command.subs"),
+        description: ctx.t("command.subs.description"),
+        group: ctx.t("command.group"),
+        keywords: "seitenleiste sidebar subagenten subagents unteragenten aufklappen",
+        section: "navigation",
+        run: () => {
+          const next = ctx.stores.tree.value.sidebarSubagents === false
+          ctx.stores.tree.update((draft) => {
+            draft.sidebarSubagents = next
+          })
+          ctx.toast.show({ title: ctx.t(next ? "sub.on" : "sub.off"), variant: "success" })
+        },
+      }),
+    )
+
     // ── Wochenverbrauch (Leiste ganz unten in der Seitenleiste) ─────
     const weekBar = createWeekBar(ctx, { onOpen: () => usage.open({ period: "week", focusBudget: true }) })
     weekBarRef = weekBar
@@ -728,6 +941,10 @@ export default Plugin.define({
 
     return () => {
       stopInbox()
+      home.stop()
+      sidebar.stop()
+      subagents.stop()
+      runs.stop()
       stopNav()
       weekBar.stop()
       vcs.dispose()

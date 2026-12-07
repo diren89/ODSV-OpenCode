@@ -86,6 +86,10 @@ export const css = `
 .uebersicht-usage-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .uebersicht-usage-arrow { display: inline-flex; }
 .uebersicht-usage-arrow[data-dir=down] { transform: rotate(180deg); }
+.uebersicht-usage-expand { display: inline-flex; vertical-align: middle; margin-inline-end: 4px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; border-radius: 4px; }
+.uebersicht-usage-expand:focus-visible { outline: 2px solid var(--odsv-color-focus-ring, currentColor); outline-offset: 2px; }
+.uebersicht-usage-subrow > th { padding-inline-start: 36px; font-weight: 400; }
+.uebersicht-usage-sub { color: var(--odsv-color-text-muted); }
 .uebersicht-usage-link { border: 0; background: none; padding: 0; color: inherit; font: inherit; text-align: start; text-decoration: underline; text-decoration-color: var(--odsv-color-border-strong); text-underline-offset: 3px; cursor: pointer; }
 .uebersicht-usage-link:hover { text-decoration-color: currentColor; }
 .uebersicht-usage-link:focus-visible { outline: 2px solid var(--odsv-color-focus-ring, currentColor); outline-offset: 2px; border-radius: 4px; }
@@ -201,6 +205,18 @@ export const css = `
 .uebersicht-send > :first-child { flex: 1; min-width: 0; }
 @media (prefers-reduced-motion: reduce) { .uebersicht-tile[data-status=waiting], .uebersicht-ring[data-status=running] { animation: none; } }
 
+/* Unterprojekte / Läufe unter dem Hauptprojekt (Übersicht) */
+.uebersicht-children { display: flex; flex-direction: column; gap: 2px; padding-top: 6px; border-top: 1px dashed var(--v2-border-border-muted, transparent); }
+.uebersicht-children-toggle { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; width: 100%; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--v2-text-text-muted); font: inherit; font-size: 12px; text-align: start; cursor: pointer; }
+.uebersicht-children-toggle:hover, .uebersicht-children-toggle:focus-visible { background: var(--v2-background-bg-layer-03, transparent); }
+.uebersicht-children-toggle:focus-visible, .uebersicht-child:focus-visible { outline: 2px solid var(--v2-border-border-focus); outline-offset: -2px; }
+.uebersicht-child { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 6px 4px 22px; border: 0; border-radius: 6px; background: transparent; color: var(--v2-text-text-base); font: inherit; font-size: 12px; text-align: start; cursor: pointer; min-width: 0; }
+.uebersicht-child:hover:not(:disabled) { background: var(--v2-background-bg-layer-03, transparent); }
+.uebersicht-child:disabled { cursor: default; color: var(--v2-text-text-faint); }
+.uebersicht-tree-switch { margin-inline-end: auto; display: inline-flex; align-items: center; }
+.uebersicht-helpers { margin-top: 4px; }
+.uebersicht-note-in { font-size: 11px; color: var(--v2-text-text-faint); }
+
 /* Projektkarte */
 .uebersicht-card { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px; border-radius: 10px; background: var(--v2-background-bg-layer-01, var(--surface-raised-base)); border: 1px solid var(--v2-border-border-muted, var(--border-weak-base)); }
 .uebersicht-card[data-dragging] { opacity: .45; }
@@ -240,6 +256,12 @@ export const css = `
 /* Orchestrierung hat keinen eigenen Knopf in der Titelleiste (nur Befehl, Kürzel und Menü ☰ in der Seitenleiste). */
 
 /* Darstellung des Übersichts-Buttons in der Seitenleiste: siehe inbox-style.ts (Button-Reihe). */
+
+/* Startseite: Unterprojekte und Hilfsläufe (home-children.ts markiert sie) ausblenden. Ein Hinweis am Listenende nennt die Zahl
+   (ohne App-Komponenten anzufassen: ::after am Viewport; die Zahl kommt als Zähler aus --ueb-hidden-count, die Satzteile aus --ueb-hidden-before/-after). */
+[data-slot=home-projects-viewport] [data-home-row][data-ueb-child] { display: none; }
+[data-slot=home-projects-viewport][style*="--ueb-hidden-count"] { counter-reset: ueb-hidden var(--ueb-hidden-count, 0); }
+[data-slot=home-projects-viewport][style*="--ueb-hidden-count"]:not([style*="--ueb-hidden-count: 0"])::after { content: var(--ueb-hidden-before, "") counter(ueb-hidden) var(--ueb-hidden-after, ""); display: block; padding: 6px 12px 8px; font-size: 11px; color: var(--v2-text-text-faint); }
 
 /* ── Phase 2: Startseite lesbarer ─────────────────────────────── */
 /* Projektliste links: Namen kräftiger, Zeilen etwas luftiger. */
