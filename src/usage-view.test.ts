@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { weekTexts } from "./usage-view.ts"
 import { weekState } from "./usage.ts"
+import { groupedProjectRows, HELPERS_ID } from "./usage-view.ts"
 import { agentRows, dailySeries, kpis, makeFormat, metricValue, modelLabel, modelRows, projectRows, rank, sessionRows, shareOf, weeklySeries } from "./usage-view.ts"
 import { groupWeeks, type StatsLite, type Tokens } from "./usage.ts"
 
@@ -151,4 +152,40 @@ test("Wochenleiste: ohne Budget nur Betrag und „Budget festlegen“", () => {
   assert.equal(texts.percent, "week.set")
   assert.match(texts.valuetext, /nobudget/)
   assert.ok(texts.tooltip.includes("week.tip.budget.none"))
+})
+
+// ── Projektzeilen mit Unterzeilen (erfundene Daten) ────────────────
+
+const usage = (cost: number, input = 1): StatsLite => stats({ steps: 1, cost, tokens: tokens(input, 0, 0, 100, 0) })
+const fakeTree = { mainOf: (id: string) => ({ r1: "main", r2: "main", t: "t" })[id] ?? id, isHelper: (id: string) => id === "t" }
+
+test("Projektzeilen: Kinder werden ins Hauptprojekt gerechnet und erscheinen als Unterzeilen", () => {
+  const rows = groupedProjectRows(
+    [{ id: "main", name: "Shop", stats: usage(10) }, { id: "r1", name: "lauf-1", stats: usage(4) }, { id: "r2", name: "lauf-2", stats: usage(1) }, { id: "other", name: "Blog", stats: usage(3) }],
+    fakeTree,
+    "Hilfsläufe",
+  )
+  const main = rows.find((r) => r.key === "main")!
+  assert.equal(main.cost, 15)
+  assert.equal(main.cacheRead, 300)
+  assert.deepEqual(main.children!.map((c) => c.label), ["lauf-1", "lauf-2"]) // nach Kosten
+  assert.equal(rows.find((r) => r.key === "other")!.children, undefined)
+  assert.equal(rows.some((r) => r.key === "r1"), false, "Kinder erscheinen nicht als eigene Zeile")
+  assert.equal(rows.reduce((n, r) => n + r.cost, 0), 18, "Gesamtsumme bleibt gleich")
+})
+
+test("Projektzeilen: Hauptprojekt ohne eigenen Verbrauch bekommt trotzdem die Summe seiner Kinder", () => {
+  const rows = groupedProjectRows([{ id: "r1", name: "lauf-1", stats: usage(4) }, { id: "r2", name: "lauf-2", stats: usage(2) }], fakeTree, "Hilfsläufe")
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0]!.key, "main")
+  assert.equal(rows[0]!.cost, 6)
+  assert.equal(rows[0]!.children!.length, 2)
+})
+
+test("Projektzeilen: Hilfsläufe bilden die Sammelzeile; ohne Baum bleibt alles flach; leere Projekte entfallen", () => {
+  const rows = groupedProjectRows([{ id: "t", name: "probe", stats: usage(2) }, { id: "x", name: "X", stats: usage(5) }, { id: "leer", name: "Leer", stats: stats() }], fakeTree, "Hilfsläufe")
+  assert.deepEqual(rows.map((r) => r.key).sort(), [HELPERS_ID, "x"].sort())
+  assert.equal(rows.find((r) => r.key === HELPERS_ID)!.label, "Hilfsläufe")
+  assert.equal(rows.find((r) => r.key === HELPERS_ID)!.children![0]!.label, "probe")
+  assert.equal(groupedProjectRows([{ id: "r1", name: "a", stats: usage(1) }], undefined, "H").length, 1)
 })

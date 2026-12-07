@@ -6,10 +6,13 @@ import type { Plugin } from "@opencode/plugin/gui"
 import type { definition } from "./gui/definition.ts"
 import { installODSVCharts } from "./vendor/odsv/odsv-charts.js"
 import { createUsageLoader, dayLabel, type UsageData } from "./usage-data.ts"
+import { buildTree, inferHome, type Tree } from "./project-tree.ts"
 import { averageBudget, byAgent, cacheShare, comparisonDays, groupWeeks, lastFullWeeks, normalizeBudget, parseBudgetInput, periodDays, resolveBudget, rootUsage, weekState, type PeriodKind } from "./usage.ts"
 import {
   agentRows,
   dailySeries,
+  groupedProjectRows,
+  HELPERS_ID,
   kpis,
   makeFormat,
   metricValue,
@@ -158,6 +161,7 @@ export function createUsagePage(ctx: Ctx, deps: { openSession: (id: string) => v
       const [tab, setTab] = createSignal<"trend" | "top">("trend")
       const [dim, setDim] = createSignal<Dim>("model")
       const [metric, setMetric] = createSignal<Metric>("cost")
+      const [expandedRows, setExpandedRows] = createSignal<ReadonlySet<string>>(new Set())
       const [state, setState] = createSignal<{ phase: "loading" | "error" | "ready"; data?: UsageData }>({ phase: "loading" })
       const [projects, setProjects] = createSignal<{ value: string; label: string }[]>([])
 
@@ -209,7 +213,7 @@ export function createUsagePage(ctx: Ctx, deps: { openSession: (id: string) => v
         loader
           .load(
             periodDays(period(), new Date()),
-            project() === ALL ? undefined : project(),
+            selectedIds(),
             comparisonDays(period(), periodDays(period(), new Date()), new Date()),
           )
           .then((data) => mine === generation && setState({ phase: "ready", data }))
@@ -224,9 +228,28 @@ export function createUsagePage(ctx: Ctx, deps: { openSession: (id: string) => v
         project()
         load()
       })
-      void loader.projects().then((list) =>
-        setProjects([{ value: ALL, label: ctx.t("tokens.project.all") }, ...list.map((item) => ({ value: item.id, label: item.name }))]),
-      )
+      // Projektbaum: Der Filter listet nur Hauptprojekte (plus „Hilfsläufe“); ein gewähltes Hauptprojekt zählt seine Unterprojekte mit.
+      const [tree, setTree] = createSignal<Tree | undefined>()
+      void Promise.all([loader.projects(), ctx.client.server.info().then((info) => info.paths.tmp, () => undefined)]).then(([list, tmp]) => {
+        // Sitzungen für Regel 2 (Elternsitzung) fehlen hier bewusst: Der Filter braucht nur Ordner und Temp-Pfade.
+        const built = buildTree(list, [], { home: inferHome(list), tmp })
+        setTree(built)
+        const mains = list.filter((item) => !built.parentOf(item.id) && !built.isHelper(item.id))
+        const hasHelpers = built.helpers().length > 0
+        setProjects([
+          { value: ALL, label: ctx.t("tokens.project.all") },
+          ...mains.map((item) => ({ value: item.id, label: built.childrenOf(item.id).length ? `${item.name} (+${built.childrenOf(item.id).length})` : item.name })),
+          ...(hasHelpers ? [{ value: HELPERS_ID, label: ctx.t("tree.helpers") }] : []),
+        ])
+      })
+      /** Projekt-Ids hinter der Auswahl: das Hauptprojekt und alle seine Unterprojekte; „Hilfsläufe“ = alle Hilfsläufe. */
+      const selectedIds = (): string[] | undefined => {
+        const id = project()
+        if (id === ALL) return undefined
+        const t = tree()
+        if (id === HELPERS_ID) return t?.helpers() ?? []
+        return t ? [id, ...t.childrenOf(id)] : [id]
+      }
       onCleanup(() => generation++)
 
       const data = () => state().data
@@ -255,10 +278,10 @@ export function createUsagePage(ctx: Ctx, deps: { openSession: (id: string) => v
           kind === "model"
             ? modelRows(d.whole.models)
             : kind === "project"
-              ? projectRows(d.projects)
+              ? groupedProjectRows(d.projects, tree(), ctx.t("tree.helpers"))
               : kind === "session"
-                ? sessionRows(rootUsage(d.sessions, d.range, project() === ALL ? undefined : project()), ctx.t("untitled"))
-                : agentRows(byAgent(d.sessions, d.range, project() === ALL ? undefined : project(), ctx.t("top.none")))
+                ? sessionRows(rootUsage(d.sessions, d.range), ctx.t("untitled"))
+                : agentRows(byAgent(d.sessions, d.range, undefined, ctx.t("top.none")))
         return rank(rows, metric(), kind === "session" ? 10 : 8, ctx.t("top.other"))
       })
 
@@ -598,21 +621,49 @@ export function createUsagePage(ctx: Ctx, deps: { openSession: (id: string) => v
                 <tbody>
                   <For each={ranked().rows}>
                     {(row) => (
-                      <tr>
-                        <th scope="row" title={row.label}>
-                          <Show when={row.sessionId} fallback={<>{row.label}<Show when={row.other}> ({row.count})</Show></>}>
-                            {(id) => (
-                              <button type="button" class="uebersicht-usage-link" title={ctx.t("table.open")} onClick={() => (deps.openSession(id()), dialog.close())}>
-                                {ellipsis(row.label, 70)}
+                      <>
+                        <tr>
+                          <th scope="row" title={row.label}>
+                            <Show when={row.children?.length}>
+                              <button
+                                type="button"
+                                class="uebersicht-usage-expand"
+                                aria-expanded={expandedRows().has(row.key)}
+                                aria-label={`${row.label}: ${ctx.plural("tree.children", row.children!.length)}`}
+                                onClick={() => setExpandedRows((current) => (current.has(row.key) ? new Set([...current].filter((k) => k !== row.key)) : new Set([...current, row.key])))}
+                              >
+                                <ui.Icon name={expandedRows().has(row.key) ? "chevron-down" : "chevron-right"} size="small" />
                               </button>
+                            </Show>
+                            <Show when={row.sessionId} fallback={<>{row.label}<Show when={row.other}> ({row.count})</Show><Show when={row.children?.length}> <span class="odsv-kpi__note">(+{row.children!.length})</span></Show></>}>
+                              {(id) => (
+                                <button type="button" class="uebersicht-usage-link" title={ctx.t("table.open")} onClick={() => (deps.openSession(id()), dialog.close())}>
+                                  {ellipsis(row.label, 70)}
+                                </button>
+                              )}
+                            </Show>
+                          </th>
+                          <td class="odsv-table__num">{f().cost(row.cost)}</td>
+                          <td class="odsv-table__num">{f().int(row.tokens)}</td>
+                          <td class="odsv-table__num">{f().int(row.cacheRead)}</td>
+                          <td class="odsv-table__num">{f().percent(shareOf(row, metric(), ranked().total))}</td>
+                        </tr>
+                        <Show when={expandedRows().has(row.key)}>
+                          <For each={row.children ?? []}>
+                            {(child) => (
+                              <tr class="uebersicht-usage-subrow">
+                                <th scope="row" title={child.label}>
+                                  <span class="uebersicht-usage-sub">{ellipsis(child.label, 60)}</span>
+                                </th>
+                                <td class="odsv-table__num">{f().cost(child.cost)}</td>
+                                <td class="odsv-table__num">{f().int(child.tokens)}</td>
+                                <td class="odsv-table__num">{f().int(child.cacheRead)}</td>
+                                <td class="odsv-table__num">{f().percent(shareOf(child, metric(), ranked().total))}</td>
+                              </tr>
                             )}
-                          </Show>
-                        </th>
-                        <td class="odsv-table__num">{f().cost(row.cost)}</td>
-                        <td class="odsv-table__num">{f().int(row.tokens)}</td>
-                        <td class="odsv-table__num">{f().int(row.cacheRead)}</td>
-                        <td class="odsv-table__num">{f().percent(shareOf(row, metric(), ranked().total))}</td>
-                      </tr>
+                          </For>
+                        </Show>
+                      </>
                     )}
                   </For>
                 </tbody>

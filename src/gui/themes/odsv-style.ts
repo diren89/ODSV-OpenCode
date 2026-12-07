@@ -28,6 +28,11 @@ ${ON} .uebersicht-orch-chip, ${ON} .uebersicht-orch-seg, ${ON} .uebersicht-tile-
 ${ON} .uebersicht-tile-status { font-size: var(--odsv-eyebrow-size); font-weight: 500; letter-spacing: .12em; text-transform: uppercase; }
 ${ON} .uebersicht-tile[data-status=running] .uebersicht-tile-status, ${ON} .uebersicht-ring[data-status=running] { color: var(--v2-state-fg-info); }
 
+/* Subagenten in der Seitenleiste: Schalter wie Eyebrow, Agent als Pille-Text; Status in Info-Farbe, nicht gelb. */
+${ON} .uebersicht-sub-toggle { letter-spacing: .04em; }
+${ON} .uebersicht-sub-agent { letter-spacing: .02em; }
+${ON} .uebersicht-sub-list .uebersicht-ring[data-status=running], ${ON} .uebersicht-sub-toggle .uebersicht-ring[data-status=running] { background: var(--v2-state-fg-info); }
+
 /* „Läuft“ in Info-Farbe (Chip, Punkt, Aktivitätsring in der Seitenleiste). Gelb bleibt dem Fokus und dem Übersichts-Button vorbehalten. */
 ${ON} .uebersicht-chip[data-kind=running] { color: var(--v2-state-fg-info); }
 ${ON} .uebersicht-dot[data-status=running] { background: var(--v2-state-fg-info); }

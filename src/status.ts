@@ -30,6 +30,16 @@ export interface OverviewInput {
   waiting: Iterable<string>
   /** Maximale Sitzungen je Projekt in `shown`. */
   limit?: number
+  /** Projektbaum: Kinder werden unter ihrem Hauptprojekt eingerechnet, Hilfsläufe zur Karte „Hilfsläufe“. Ohne Angabe flach. */
+  tree?: TreeLike
+  /** Statt des Baums alles flach zeigen (Schalter „Unterprojekte anzeigen“). */
+  flat?: boolean
+  /** Name der Sammelkarte für Hilfsläufe. */
+  helperName?: string
+  /** Ausblendbare Namen für die App-Startseite (vom Aufrufer aus dem Baum berechnet). */
+  hideable?: string[]
+  /** Baumdaten je Projekt (vom Aufrufer berechnet), für die Seitenleiste. */
+  treeInfo?: Record<string, { main: string; helper: boolean; name: string; child: boolean }>
 }
 
 export interface Entry {
@@ -41,6 +51,8 @@ export interface Entry {
   time: number
   /** Id des Subagenten, dessen Anfrage die Wurzelsitzung warten lässt. */
   via?: string
+  /** Hauptprojekt, wenn die Sitzung zu einem Unterprojekt gehört (für den Hinweis „in <Hauptprojekt>“). */
+  main?: string
 }
 
 export interface Group {
@@ -61,6 +73,35 @@ export interface Group {
   unread: number
   /** Letzte Aktivität: neueste Sitzung, sonst `project.time.active`. */
   activeAt: number
+  /** Unterprojekte (Läufe), die zu diesem Hauptprojekt gehören; leer bei Projekten ohne Kinder. */
+  children: ChildInfo[]
+  /** Summen der Unterprojekte (laufend/wartend/ungelesen), getrennt von den eigenen Zahlen der Karte. */
+  childRunning: number
+  childWaiting: number
+  childUnread: number
+  /** Virtuelle Karte „Hilfsläufe“ (kein echtes Projekt). */
+  helper?: boolean
+}
+
+/** Kompakte Zeile eines Unterprojekts in der aufgeklappten Karte. */
+export interface ChildInfo {
+  projectID: string
+  name: string
+  /** Wichtigster Status seiner Sitzungen (wartend vor laufend vor ungelesen vor ruhend). */
+  status: Status
+  total: number
+  activeAt: number
+  /** Id der neuesten Wurzelsitzung (Klick öffnet sie). */
+  latest: string | undefined
+  /** Anzahl wartender/laufender Sitzungen im Unterprojekt. */
+  waiting: number
+  running: number
+  unread: number
+}
+
+export interface TreeLike {
+  parentOf(projectID: string): string | undefined
+  isHelper(projectID: string): boolean
 }
 
 export interface Overview {
@@ -69,6 +110,12 @@ export interface Overview {
   waitingCount: number
   /** Alle Wurzelsitzungen mit Status außer „idle“ (für Markierungen auf der Startseite). */
   active: Entry[]
+  /** Anzeigenamen aller Projekte mit Sitzungen (auch der Unterprojekte), für Hinweise wie „in <Hauptprojekt>“. */
+  names: Record<string, string>
+  /** Anzeigenamen von Unterprojekten und Hilfsläufen, die die App-Startseite ausblenden darf (nur eindeutige Namen). */
+  hideable: string[]
+  /** Projektbaum für die Seitenleiste: je Projekt Hauptprojekt, Hilfslauf-Kennzeichen und Anzeigename. */
+  tree: Record<string, { main: string; helper: boolean; name: string; child: boolean }>
 }
 
 const RANK: Record<Status, number> = { waiting: 0, running: 1, unread: 2, idle: 3 }
@@ -159,13 +206,20 @@ export function buildOverview(input: OverviewInput): Overview {
     byProject.set(entry.projectID, list)
   }
 
-  const groups: Group[] = []
-  for (const [projectID, list] of byProject) {
-    list.sort(order)
+  const flat = input.flat === true || !input.tree
+  const tree = input.tree
+  const isChild = (id: string) => !flat && tree!.parentOf(id) !== undefined
+  const isHelper = (id: string) => !flat && tree!.isHelper(id)
+  const nameOf = (projectID: string, directory?: string) => {
     const project = projects.get(projectID)
-    const directory = byID.get(list[0]!.id)?.directory
-    const name = project?.name || (project ? lastSegment(project.canonical) : directory ? lastSegment(directory) : projectID)
-    groups.push({
+    return project?.name || (project ? lastSegment(project.canonical) : directory ? lastSegment(directory) : projectID)
+  }
+
+  const make = (projectID: string, list: Entry[], extra: Partial<Group> = {}): Group => {
+    const project = projects.get(projectID)
+    const directory = list.length ? byID.get(list[0]!.id)?.directory : undefined
+    const name = nameOf(projectID, directory)
+    return {
       projectID,
       name,
       color: project?.icon?.color,
@@ -173,18 +227,92 @@ export function buildOverview(input: OverviewInput): Overview {
       shown: list.slice(0, limit),
       more: Math.max(0, list.length - limit),
       waiting: list.filter((entry) => entry.status === "waiting").length,
-      last: Math.max(...list.map((entry) => entry.time)),
+      last: list.length ? Math.max(...list.map((entry) => entry.time)) : (project?.time?.active ?? 0),
       directory: project?.canonical ?? directory,
       total: list.length,
       running: list.filter((entry) => entry.status === "running").length,
       unread: list.filter((entry) => entry.status === "unread").length,
       // Neueste Sitzung zählt; `project.time.active` springt schon beim Abfragen (z. B. Git-Infos) und bleibt nur Fallback.
       activeAt: list.length ? Math.max(...list.map((entry) => entry.time)) : (project?.time?.active ?? 0),
-    })
+      children: [],
+      childRunning: 0,
+      childWaiting: 0,
+      childUnread: 0,
+      ...extra,
+    }
   }
-  groups.sort((a, b) => Number(b.waiting > 0) - Number(a.waiting > 0) || b.last - a.last)
+  const childInfo = (projectID: string, list: Entry[]): ChildInfo => {
+    const best = list.reduce<Status | undefined>((acc, entry) => (acc === undefined || RANK[entry.status] < RANK[acc] ? entry.status : acc), undefined)
+    const newest = list.reduce<Entry | undefined>((acc, entry) => (!acc || entry.time > acc.time ? entry : acc), undefined)
+    return {
+      projectID,
+      name: nameOf(projectID, list.length ? byID.get(list[0]!.id)?.directory : undefined),
+      status: best ?? "idle",
+      total: list.length,
+      activeAt: newest?.time ?? projects.get(projectID)?.time?.active ?? 0,
+      latest: newest?.id,
+      waiting: list.filter((entry) => entry.status === "waiting").length,
+      running: list.filter((entry) => entry.status === "running").length,
+      unread: list.filter((entry) => entry.status === "unread").length,
+    }
+  }
+
+  const groups: Group[] = []
+  const childLists = new Map<string, ChildInfo[]>()
+  const helperEntries: Entry[] = []
+  const helperInfos: ChildInfo[] = []
+  for (const [projectID, list] of byProject) {
+    list.sort(order)
+    if (isHelper(projectID)) {
+      helperEntries.push(...list)
+      helperInfos.push(childInfo(projectID, list))
+      continue
+    }
+    if (isChild(projectID)) {
+      const main = tree!.parentOf(projectID)!
+      childLists.set(main, [...(childLists.get(main) ?? []), childInfo(projectID, list)])
+      for (const entry of list) entry.main = main
+      continue
+    }
+    groups.push(make(projectID, list))
+  }
+  // Hauptprojekte ohne eigene Sitzungen, deren Kinder aber Sitzungen haben, bekommen trotzdem eine Karte.
+  for (const main of childLists.keys()) {
+    if (!groups.some((group) => group.projectID === main) && projects.has(main)) groups.push(make(main, []))
+  }
+  for (const group of groups) {
+    const kids = (childLists.get(group.projectID) ?? []).sort((a, b) => RANK[a.status] - RANK[b.status] || b.activeAt - a.activeAt)
+    group.children = kids
+    group.childRunning = kids.reduce((n, kid) => n + kid.running, 0)
+    group.childWaiting = kids.reduce((n, kid) => n + kid.waiting, 0)
+    group.childUnread = kids.reduce((n, kid) => n + kid.unread, 0)
+    group.last = Math.max(group.last, ...kids.map((kid) => kid.activeAt))
+    group.activeAt = Math.max(group.activeAt, ...kids.map((kid) => kid.activeAt))
+  }
+  if (helperInfos.length > 0) {
+    helperEntries.sort(order)
+    groups.push(
+      make("__helpers", helperEntries, {
+        name: input.helperName ?? "Hilfsläufe",
+        letter: "…",
+        color: undefined,
+        directory: undefined,
+        helper: true,
+        children: helperInfos.sort((a, b) => RANK[a.status] - RANK[b.status] || b.activeAt - a.activeAt),
+        shown: [],
+        more: 0,
+        // Eigene Zahlen der Sammelkarte: Summe der Hilfsläufe.
+        total: helperEntries.length,
+      }),
+    )
+  }
+  const attention = (group: Group) => group.waiting + group.childWaiting > 0
+  groups.sort((a, b) => Number(!!a.helper) - Number(!!b.helper) || Number(attention(b)) - Number(attention(a)) || b.last - a.last)
 
   const waiting = entries.filter((entry) => entry.status === "waiting").sort(order)
   const active = entries.filter((entry) => entry.status !== "idle")
-  return { waiting, groups, waitingCount: waiting.length, active }
+  const names: Record<string, string> = {}
+  for (const projectID of byProject.keys()) names[projectID] = nameOf(projectID)
+  for (const project of input.projects) names[project.id] ??= nameOf(project.id)
+  return { waiting, groups, waitingCount: waiting.length, active, names, hideable: input.hideable ?? [], tree: input.treeInfo ?? {} }
 }

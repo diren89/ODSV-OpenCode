@@ -4,6 +4,7 @@
 import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, Show } from "solid-js"
 import type { Plugin } from "@opencode/plugin/gui"
 import type { definition } from "./gui/definition.ts"
+import { buildTree, inferHome, tileLabel, type ProjectRef, type SessionRef, type Tree } from "./project-tree.ts"
 import {
   applyDrag,
   buildGroups,
@@ -476,7 +477,8 @@ export function createOrchestraPage(ctx: Ctx, deps: { openSession: (id: string) 
       const [globalRunning, setGlobalRunning] = createSignal<string[]>([])
       const [projectNames, setProjectNames] = createSignal<ReadonlyMap<string, string>>(new Map())
       const [projectMeta, setProjectMeta] = createSignal<ReadonlyMap<string, { letter: string; color?: string }>>(new Map())
-      const [candidates, setCandidates] = createSignal<SessionNode[]>([])
+      const [projectRefs, setProjectRefs] = createSignal<ProjectRef[]>([])
+      let tmp: string | undefined
       const running = () => unionRunning(data()?.session.active() ?? [], globalRunning())
       const loadProjects = async () => {
         const server = ctx.servers.get(SERVER)
@@ -492,6 +494,8 @@ export function createOrchestraPage(ctx: Ctx, deps: { openSession: (id: string) 
         }
         setProjectNames(names)
         setProjectMeta(meta)
+        setProjectRefs(list.map((project) => ({ id: project.id, canonical: project.canonical, name: project.name })))
+        tmp ??= await server.client.server.info().then((info) => info.paths.tmp, () => undefined)
       }
       const collect = async () => {
         const server = ctx.servers.get(SERVER)
@@ -557,10 +561,12 @@ export function createOrchestraPage(ctx: Ctx, deps: { openSession: (id: string) 
       const baseGroups = createMemo(() => buildGroups({ sessions: infos(), running: running(), pinned: state().pins }))
       const groups = createMemo<Group[]>(() => baseGroups().map((group) => withFinished(group, infos(), remembered(), unpinned())))
       // Projektfilter wirkt zuerst, dann die Wahl einer einzelnen Gruppe.
-      const projectGroups = createMemo(() => filterByProject(groups(), infos(), state().project))
+      // Filter und Optionen arbeiten mit dem Hauptprojekt: die Sitzungen werden vorher auf ihr Hauptprojekt umgeschrieben.
+      const mainInfos = createMemo(() => infos().map((item) => ({ ...item, projectID: item.projectID ? (tree().isHelper(item.projectID) ? "__helpers" : tree().mainOf(item.projectID)) : item.projectID })))
+      const projectGroups = createMemo(() => filterByProject(groups(), mainInfos(), state().project))
       const projectOptions = createMemo(() => [
         { value: "all", label: ctx.t("orch.project.all") },
-        ...projectsOf(groups(), infos(), projectNames()).map((item) => ({ value: item.id, label: `${item.name} (${item.groups})` })),
+        ...projectsOf(groups(), mainInfos(), new Map([...projectNames(), ["__helpers", ctx.t("tree.helpers")]])).map((item) => ({ value: item.id, label: `${item.name} (${item.groups})` })),
       ])
       const selected = createMemo(() => {
         const wanted = state().group
@@ -568,10 +574,27 @@ export function createOrchestraPage(ctx: Ctx, deps: { openSession: (id: string) 
         const one = projectGroups().find((group) => group.root === wanted)
         return one ? [one] : projectGroups()
       })
-      const projectOf = (id: string) => infos().find((item) => item.id === id)?.projectID
+      // Projektbaum: Läufe und Hilfsläufe gehören zu ihrem Hauptprojekt (Ordner und Elternsitzung; siehe project-tree.ts).
+      const tree = createMemo<Tree>(() => {
+        const refs: SessionRef[] = infos().map((item) => ({ id: item.id, projectID: item.projectID ?? "", parentID: item.parentID }))
+        return buildTree(projectRefs(), refs, { home: inferHome(projectRefs()), tmp })
+      })
+      const rawProjectOf = (id: string) => infos().find((item) => item.id === id)?.projectID
+      /** Hauptprojekt der Sitzung (bei Hilfsläufen die Sammelgruppe „Hilfsläufe“). */
+      const projectOf = (id: string) => {
+        const raw = rawProjectOf(id)
+        if (!raw) return undefined
+        return tree().isHelper(raw) ? "__helpers" : tree().mainOf(raw)
+      }
+      /** Name für Chips und Filter: das Hauptprojekt. */
       const projectName = (id: string) => {
         const projectID = projectOf(id)
-        return projectID ? projectNames().get(projectID) : undefined
+        return projectID === "__helpers" ? ctx.t("tree.helpers") : projectID ? projectNames().get(projectID) : undefined
+      }
+      /** Name für Kacheln: „Hauptprojekt › Unterprojekt“ bei Kindern, sonst das Projekt. */
+      const tileProject = (id: string) => {
+        const raw = rawProjectOf(id)
+        return tileLabel(projectName(id), raw ? projectNames().get(raw) : undefined)
       }
       // Reihenfolge der Kacheln: je Gruppe Wurzel zuerst, dann Subagenten; höchstens MAX_TILES.
       const allIds = createMemo(() => selected().flatMap((group) => group.members))
@@ -789,7 +812,7 @@ export function createOrchestraPage(ctx: Ctx, deps: { openSession: (id: string) 
                             collapsed={collapsed().has(id)}
                             pinned={state().pins.includes(id)}
                             childRunning={childRunning(id)}
-                            project={projectName(id)}
+                            project={tileProject(id)}
                             runningGlobal={globalRunning().includes(id)}
                             onFocus={() => setFocusId(id)}
                             onPin={() => pin(id)}

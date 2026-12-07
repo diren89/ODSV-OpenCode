@@ -125,3 +125,71 @@ test("tildePath ersetzt den Home-Ordner", () => {
   assert.equal(tildePath("/opt/x"), "/opt/x")
   assert.equal(tildePath("/Users/anna2x"), "~")
 })
+
+// ── Projektbaum in der Übersicht (erfundene Pfade und Namen) ───────
+
+import { buildTree } from "./project-tree.ts"
+const treeProjects = [
+  { id: "main", canonical: "/home/x/work/shop" },
+  { id: "run1", canonical: "/home/x/work/shop/runs/r1" },
+  { id: "run2", canonical: "/home/x/work/shop/runs/r2" },
+  { id: "tmp", canonical: "/var/folders/ab/cd/T/opencode/probe" },
+  { id: "solo", canonical: "/home/x/work/blog" },
+]
+const treeEnv = { home: "/home/x", tmp: "/var/folders/ab/cd/T" }
+const sess = (id: string, projectID: string, updated: number, extra: Partial<SessionLite> = {}): SessionLite => ({ id, projectID, title: id, time: { created: 1, updated }, ...extra })
+const treeOverview = (sessions: SessionLite[], extra: { running?: string[]; waiting?: string[]; flat?: boolean } = {}) =>
+  buildOverview({ sessions, projects: treeProjects, running: extra.running ?? [], waiting: extra.waiting ?? [], tree: buildTree(treeProjects, [], treeEnv), flat: extra.flat })
+
+test("Übersicht: Kinderprojekte erscheinen nicht als eigene Karte, sondern als Unterzeilen des Hauptprojekts", () => {
+  const o = treeOverview([sess("a", "main", 50), sess("b", "run1", 90), sess("c", "run2", 70), sess("d", "solo", 10)])
+  assert.deepEqual(o.groups.map((g) => g.projectID), ["main", "solo"])
+  const main = o.groups[0]!
+  assert.deepEqual(main.children.map((k) => k.projectID), ["run1", "run2"]) // nach Status, dann jüngste Aktivität
+  assert.equal(main.total, 1, "eigene Zahlen bleiben getrennt")
+  assert.equal(main.children[0]!.latest, "b")
+  assert.equal(main.last, 90, "letzte Aktivität berücksichtigt die Kinder")
+})
+
+test("Übersicht: laufende und wartende Kinder zählen getrennt in die Summen des Hauptprojekts", () => {
+  const o = treeOverview([sess("a", "main", 50), sess("b", "run1", 90), sess("c", "run2", 70)], { running: ["b"], waiting: ["c"] })
+  const main = o.groups[0]!
+  assert.equal(main.running, 0)
+  assert.equal(main.childRunning, 1)
+  assert.equal(main.childWaiting, 1)
+  assert.equal(main.children[0]!.status, "waiting")
+  assert.equal(o.waitingCount, 1)
+  assert.equal(o.waiting[0]!.projectID, "run2", "„Wartet auf dich“ bleibt vollständig, auch für Kinder")
+  assert.equal(o.waiting[0]!.main, "main", "mit Verweis auf das Hauptprojekt")
+  assert.equal(o.names.main, "shop")
+})
+
+test("Übersicht: Hauptprojekt mit wartendem Kind steht oben; ohne eigene Sitzungen bekommt es trotzdem eine Karte", () => {
+  const o = treeOverview([sess("b", "run1", 90), sess("d", "solo", 100)], { waiting: ["b"] })
+  assert.deepEqual(o.groups.map((g) => g.projectID), ["main", "solo"])
+  assert.equal(o.groups[0]!.total, 0)
+  assert.equal(o.groups[0]!.children.length, 1)
+})
+
+test("Übersicht: Hilfsläufe bilden eine eigene Karte am Ende", () => {
+  const o = treeOverview([sess("a", "main", 500), sess("t", "tmp", 900), sess("d", "solo", 10)])
+  const last = o.groups[o.groups.length - 1]!
+  assert.equal(last.helper, true)
+  assert.equal(last.projectID, "__helpers")
+  assert.deepEqual(last.children.map((k) => k.projectID), ["tmp"])
+  assert.equal(o.groups.filter((g) => g.helper).length, 1)
+  assert.deepEqual(o.groups.map((g) => g.projectID).slice(0, 2), ["main", "solo"])
+})
+
+test("Übersicht: Schalter „Unterprojekte anzeigen“ und fehlender Baum zeigen alles flach", () => {
+  const sessions = [sess("a", "main", 50), sess("b", "run1", 90), sess("t", "tmp", 10)]
+  const flat = treeOverview(sessions, { flat: true })
+  assert.deepEqual(flat.groups.map((g) => g.projectID).sort(), ["main", "run1", "tmp"])
+  assert.ok(flat.groups.every((g) => g.children.length === 0 && !g.helper))
+  const noTree = buildOverview({ sessions, projects: treeProjects, running: [], waiting: [] })
+  assert.equal(noTree.groups.length, 3)
+})
+
+test("Übersicht: ohne Hilfsläufe keine Sammelkarte", () => {
+  assert.equal(treeOverview([sess("a", "main", 1)]).groups.some((g) => g.helper), false)
+})

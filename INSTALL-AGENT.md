@@ -17,7 +17,7 @@ git --version
 ```
 
 - OpenCode Desktop muss installiert sein. Fehlt es, auf https://opencode.ai verweisen und abbrechen.
-- Version deutlich anders als 2.4.x: dem Nutzer sagen, dass Seitenleisten-Teile eventuell nicht greifen. Installieren geht trotzdem.
+- Version deutlich anders als 2.4.x (getestet: 2.4.4): dem Nutzer sagen, dass Seitenleisten-Teile eventuell nicht greifen. Installieren geht trotzdem.
 - Node/npm wird nicht gebraucht, `dist/` enthält den fertigen Build.
 
 ## Schritt 2 – Klonen
