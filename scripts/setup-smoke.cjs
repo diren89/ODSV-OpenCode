@@ -35,7 +35,7 @@ const store = (v) => ({ value: v, update(f) { f(this.value) }, set(n) { this.val
 const ctx = new Proxy({
   add: (registry, item) => { added.push(registry.id); if (typeof item === 'function') item(); return () => {} },
   t: (k) => k, plural: (k) => k, id: 'uebersicht',
-  stores: { sections: store({ sections: [], assign: {}, unsortedCollapsed: false, order: {} }), tree: store({ showChildren: false }), usage: store({ weeklyBudget: 0 }), orchestra: store({}) },
+  stores: { sections: store({ sections: [], assign: {}, unsortedCollapsed: false, order: {} }), tree: store({ showChildren: false }), usage: store({ weeklyBudget: 0 }), orchestra: store({}), brain: store({ show: true, chats: 5, last: '' }) },
   servers: { get: () => undefined }, locale: { locale: () => 'de' }, icons: {},
   client: deep(), dialogs: deep(), tabs: deep(), toast: deep(), attention: { notify: async () => ({}) }, main: () => deep(),
   onCleanup: () => {},

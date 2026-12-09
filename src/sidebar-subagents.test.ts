@@ -227,3 +227,57 @@ test("Dienst: Wurzel ohne bekannte Anlagezeit lädt bis zum Seitenlimit statt le
   assert.equal(trees.get("root")!.length, 4)
   assert.equal(h.calls.pages, 1, "die Attrappe liefert keinen Cursor: eine Seite reicht")
 })
+
+import { DONE_VISIBLE_MS, isVisible, splitVisible } from "./sidebar-subagents.ts"
+
+const node = (id: string, status: "waiting" | "running" | "failed" | "done" | "idle", extra: Partial<{ parentID: string; idle: number; updated: number; viewed: number; depth: number }> = {}) => ({
+  id,
+  parentID: extra.parentID ?? "root",
+  depth: extra.depth ?? 1,
+  status,
+  created: 0,
+  updated: extra.updated ?? 1000,
+  idle: extra.idle,
+  viewed: extra.viewed,
+})
+
+test("isVisible: laufend und wartend immer sichtbar", () => {
+  assert.equal(isVisible(node("a", "running"), 10_000_000, 9_999_999), true)
+  assert.equal(isVisible(node("a", "waiting"), 10_000_000, 9_999_999), true)
+})
+
+test("isVisible: fertig bis angesehen, höchstens 10 Minuten", () => {
+  const done = node("a", "done", { idle: 1000 })
+  assert.equal(isVisible(done, 1000 + 60_000), true)
+  assert.equal(isVisible(done, 1000 + DONE_VISIBLE_MS + 1), false)
+  // Haupt-Sitzung nach dem Ende angesehen → weg
+  assert.equal(isVisible(done, 1000 + 60_000, 2000), false)
+  // vor dem Ende angesehen → zählt nicht
+  assert.equal(isVisible(done, 1000 + 60_000, 500), true)
+  // Subagent selbst angesehen → weg
+  assert.equal(isVisible(node("b", "done", { idle: 1000, viewed: 1500 }), 1000 + 60_000), false)
+  // ohne idle: updated gilt als Ende
+  assert.equal(isVisible(node("c", "idle", { updated: 1000 }), 1000 + DONE_VISIBLE_MS + 1), false)
+})
+
+test("isVisible: Fehler bleiben bis angesehen, ohne Zeitgrenze", () => {
+  const failed = node("a", "failed", { idle: 1000 })
+  assert.equal(isVisible(failed, 1000 + 24 * 3600_000), true)
+  assert.equal(isVisible(failed, 1000 + 60_000, 1500), false)
+  assert.equal(isVisible(node("b", "failed", { idle: 1000, viewed: 2000 }), 5000), false)
+})
+
+test("splitVisible: zählt Ausgeblendete, Eltern bleiben, wenn ein Kind sichtbar ist, showAll zeigt alles", () => {
+  const now = 1000 + DONE_VISIBLE_MS + 1
+  const nodes = [
+    node("p", "done", { idle: 1000 }),
+    node("k", "running", { parentID: "p", depth: 2 }),
+    node("x", "done", { idle: 1000 }),
+    node("y", "failed", { idle: 1000 }),
+  ]
+  const result = splitVisible(nodes, now)
+  assert.deepEqual(result.shown.map((n) => n.id), ["p", "k", "y"])
+  assert.equal(result.hidden, 1)
+  assert.equal(splitVisible(nodes, now, undefined, true).hidden, 0)
+  assert.equal(splitVisible([], now).shown.length, 0)
+})

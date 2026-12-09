@@ -76,6 +76,8 @@ In jedem Inbox-Abschnitt (Erfordert Aufmerksamkeit, In Arbeit, Aktuell, Zuletzt,
 
 ## Subagenten unter der Haupt-Sitzung (Seitenleiste)
 
+**Fertige ausblenden (ab 0.5.9):** Laufende und wartende Subagenten sind immer sichtbar. Fertige verschwinden, sobald die Haupt-Sitzung (oder der Subagent) nach ihrem Ende angesehen wurde, spätestens 10 Minuten nach dem Ende. Fehlgeschlagene bleiben ohne Zeitgrenze, bis sie angesehen wurden. Ausgeblendete zählt der Link „+ N fertig“ unter dem Aufklapper; ein Klick zeigt sie wieder (bis zum Neustart). Hat eine Sitzung keinen sichtbaren Subagenten mehr, entfällt der Aufklapper. Logik: `isVisible`/`splitVisible` in `src/sidebar-subagents.ts`.
+
 Unter jeder Haupt-Sitzung in der Inbox, die Subagenten hat, steht ein dezenter Schalter „▸ 3 Subagenten · 1 läuft · 1 wartet“ mit Statuspunkt (immer mit Wort/`aria-label`). Aufgeklappt: Liste mit Statuspunkt, Agent, Titel, Laufzeit bzw. relativer Zeit; Klick öffnet den Subagenten im Tab. Enkel stehen eingerückt (höchstens 3 Ebenen). **Standard: eingeklappt**, auch wenn Subagenten laufen. Der Zustand je Haupt-Sitzung steht im Store `tree.subOpen` (tolerant, höchstens 200). Ein- und Ausschalten: Befehl „Subagenten in der Seitenleiste anzeigen“ (`tree.sidebarSubagents`, Standard an).
 - **DOM-Variante:** Je Haupt-Zeile ein eigener Knoten (`div[data-ueb-sub]`) auf **Abschnittsebene**, als Geschwister des Zeilencontainers, mit Solid `render()`. Der Zeilencontainer der App wird per CSS aufgelöst (`display: contents`), damit Zeilen und unsere Knoten im Flex-Fluss des Abschnitts liegen und per `order` sortiert werden. Warum das das Neu-Rendern übersteht (im Chromium-Nachbau belegt): Die App ersetzt die Kinder des Zeilencontainers; Knoten darin gingen verloren, Knoten am Abschnitt nicht. Wird der ganze Abschnitt neu aufgebaut, hängt der Beobachter die Knoten wieder ein; der aufgeklappte Zustand liegt im Store, nicht im Knoten. Ein `::after` an der Zeile wäre nicht klickbar, absolut positionierte Knoten würden bei Ordnungsänderungen springen.
 - **Daten:** Ein `session.list` ohne `parentID` liefert Wurzeln **und** Subagenten (nach `updated` absteigend). Es wird geblättert, bis die älteste geladene Änderung älter ist als die älteste sichtbare Wurzel: Dann sind alle Kinder aller sichtbaren Wurzeln geladen, in 2–3 Abrufen statt einem je Wurzel plus Enkel. Cache 60 s (mit laufenden 10 s). Status: App-Speicher (`session.active()`, Freigaben/Rückfragen) ist immer frisch; laufende Nachfahren ohne Eintrag werden einmal per `permission.list`/`form.list` geprüft. Ereignisse der Übersicht (`session.execution.*`, `permission.*`, `form.*`, `session.created`) lösen aus: Statusänderungen rechnen nur neu (300 ms gedrosselt, kein Abruf), Anlage/Löschen lädt neu (höchstens alle 5 s).
@@ -114,6 +116,30 @@ Befehl „ODSV-OpenCode: Orchestrierung“, Kürzel `mod+shift+j` (im App-Bundle
 - Oben stehen **Suche, Übersicht, Neue Sitzung und Token-Verbrauch**.
 - **Startseite, Automatisierungen und Einstellungen** liegen im Menü (☰, „ODSV-Navigation“) unten (`src/gui/nav-menu.ts`); in der horizontalen Titelleiste erscheint dieser Knopf nicht.
 - „Sitzungen durchsuchen“ heißt jetzt **„Suche“** (nur der sichtbare Text; Bedienname und Kurzbefehl bleiben).
+
+## Second Brain: Block in der Seitenleiste (ab 0.7.0)
+
+Ein Block „Second Brain“ steht in der Seitenleiste **über „In Arbeit“** (letztes Kind der Inbox mit `order: 0`, siehe `src/gui/brain-style.ts`; eingehängt wie die Wochenleiste, mit MutationObserver). Er zeigt:
+
+- **Routinen:** „Routinen: N aktiv · nächste HH:MM“, Fehler rot mit Wort (`fehlgeschlagen`), Verspätungen gelb mit Wort. Quelle sind die bestehenden Automationen (`experimental.automation.list`), gefiltert nach Namenspräfix (Standard `Brain:`, einstellbar mit `brainGuard.routinePrefixes`), Ordner im Vault oder ein Ordner „Second Brain“ im Pfad. Klick öffnet eine **nur lesbare** Liste (Zeitplan, nächster und letzter Lauf, Ergebnis).
+- **Chats:** die jüngsten 5 (einstellbar 1–10) Wurzelsitzungen mit dem Agenten `brain-chat` im Vault. Status wie in der Seitenleiste (wartet, läuft, fertig, ruhend), nie nur Farbe. Menü je Chat: Umbenennen, „Ergebnis ablegen und archivieren“ (sendet den festen Prompt, archiviert erst auf Klick im Hinweis), Archivieren. „Alle Chats …“: Dialog mit Tabs Aktiv/Archiviert, Suche, Wiederherstellen. „+ Neuer Chat“ und Befehl „Neuer Brain-Chat“ (kein Kurzbefehl: `mod+shift+b` ist von der App belegt).
+- **Schnell-Eingabe:** Enter sendet an den zuletzt genutzten aktiven Chat und öffnet ihn; ⌘Enter oder fehlender Chat legt einen neuen an (Titel = Anfang der Frage).
+- **Inbox:** Brain-Chats werden dort ausgeblendet (Attribut `data-ueb-brain`, nur die Zeile; Zähler und Erinnerung „wartet“ bleiben). Wartende Brain-Chats zählen weiter im Titelleisten-Zähler.
+- **Einstellungen** (Seite „ODSV-OpenCode“): Block anzeigen, Vault-Pfad (nur speichern, wenn der Ordner existiert und `_CLAUDE.md` enthält), Datei für offene Fragen, Routinen-Präfixe, Wächter an/aus, Anzahl Chats. Es gibt **eine** Quelle für den Vault-Pfad: `~/.config/opencode/odsv-opencode.json` (`brainGuard.vault`), gelesen und geschrieben vom Hauptprozess (`src/brain-main.ts`). Ohne Pfad zeigt der Block nur „Second Brain einrichten“.
+
+## Brain-Wächter (Server-Teil, ab 0.6.0)
+
+Der Server-Teil (`src/server.ts`, Plugin-ID bleibt `uebersicht`) prüft vor jedem Schreibzugriff der Agenten `brain-chat` und `brain-routine` in einem Vault. Alle anderen Agenten und Ordner bleiben unberührt (kein Eingriff, kein Log).
+
+- **Aus, solange nichts konfiguriert ist.** Konfiguration: `~/.config/opencode/odsv-opencode.json` (oder `ODSV_OPENCODE_CONFIG`), Beispiel `{ "brainGuard": { "vault": "/absoluter/pfad/zum/vault" } }`. Optionale Felder in `brainGuard`:
+  - `agents`: Liste der Agenten, für die der Wächter gilt (Standard `["brain-chat", "brain-routine"]`).
+  - `enabled`: `false` schaltet den Wächter aus.
+  - `clarifyFile`: Datei für offene Fragen, relativ zum Vault, z. B. `"wiki/offene-fragen.md"`. Ist sie gesetzt, nennen alle Ablehnungsmeldungen genau diesen Pfad. **Standard: kein fester Pfad**; die Meldungen sagen dann „trage die Frage dort ein, wo `_CLAUDE.md` offene Fragen vorsieht“. Nur einfache relative Pfade ohne `..` zählen.
+  - `routinePrefixes`: Liste von Namenspräfixen der Routinen für den Brain-Block (Standard `["Brain:"]`, Beispiel `["Brain:", "Team Brain:"]`). Der Ordner-Filter (Vault oder Ordner „Second Brain“ im Pfad) bleibt unverändert.
+  - `clarifyFile` und `routinePrefixes` lassen sich auch auf der Einstellungsseite setzen (werden mit dem Vault-Ordner gespeichert; leer = Standard). Die Datei wird bei jeder Änderung neu gelesen; ein Neustart ist dafür nicht nötig. Der Vault-Pfad steht nie im Code.
+- **Regeln** (`src/brain-guard.ts`): Pfad im Vault (realpath, kein Symlink hinaus), kein neuer Ordner, nicht in `.obsidian`, `.agents`, `.claude`, `.opencode`, `Bases`, `boards`, nicht `_CLAUDE.md`, `raw/` nur neue Dateien, `Logs/` nur anhängen, keine Datei (>200 Byte) leeren, Shell nur `python3 .agents/brain_tools.py …`, kein `patch` mit Delete/Move, Schreib-Warteschlange je Datei (30 s). Jede Ablehnung nennt dem Agenten, was er stattdessen tun soll.
+- **Log:** `~/.local/share/opencode-odsv/brain-guard.log` (JSON-Zeilen, ohne Inhalte, höchstens 1 MB, dann `.1`).
+- Tests: `src/brain-guard*.test.ts` (nur erfundene Pfade).
 
 ## Entwickeln
 

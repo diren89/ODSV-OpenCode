@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, Index, Match, Show, Switch, onCleanup } from "solid-js"
-import { Command, createKeyed, Plugin, Style, Theme, TitlebarItem } from "@opencode/plugin/gui"
+import { Command, createKeyed, Plugin, SettingsPage, Style, Theme, TitlebarItem } from "@opencode/plugin/gui"
 import { loadOverview } from "./data.ts"
 import { createVcsCache } from "./vcs.ts"
 import { definition } from "./gui/definition.ts"
@@ -17,6 +17,10 @@ import { createOrchestraPage } from "./orchestra-page.tsx"
 import { createWeekBar } from "./week-bar.tsx"
 import { setupMain } from "./litellm-main.ts"
 import { setupPaths } from "./paths-main.ts"
+import { setupBrain } from "./brain-main.ts"
+import { createBrainView } from "./brain-view.tsx"
+import { BrainSettings } from "./brain-settings.tsx"
+import { brainCss } from "./gui/brain-style.ts"
 import { Paths } from "./paths-contract.ts"
 import { createSessionIndex } from "./sidebar-index.ts"
 import { createRunsView } from "./gui/sidebar-runs.tsx"
@@ -56,6 +60,7 @@ export default Plugin.define({
   main(ctx) {
     setupMain(ctx)
     setupPaths(ctx)
+    setupBrain(ctx)
   },
   setup(ctx) {
     // Zuerst: Mehrere Beiträge unten lesen state() sofort (die App wertet Style-Funktionen beim Hinzufügen aus).
@@ -69,6 +74,7 @@ export default Plugin.define({
     ctx.add(Style, odsvCss)
     // ODSV-Komponenten (Diagramme, Kennzahlen, Tabellen) nur innerhalb von .odsv-scope (Token-Seite).
     ctx.add(Style, odsvScopedCss)
+    ctx.add(Style, brainCss)
     const stopInbox = watchInbox()
     // Startseite der App: Unterprojekte und Hilfsläufe aus der Projektliste ausblenden (fragil, hängt an App-Interna).
     const home = watchHomeProjects()
@@ -933,6 +939,41 @@ export default Plugin.define({
       (): TitlebarItem => ({ id: "orchestra", label: ctx.t("orch.title"), title: ctx.t("orch.title"), icon: "layout-right", run: orchestra.open }),
     )
 
+    // ── Brain-Block (Seitenleiste, über „In Arbeit“), Einstellungsseite und Befehl „Neuer Brain-Chat“ ──
+    // Nach Wochenleiste und Orchestrierung: setup() liest hier nichts, was weiter unten deklariert wird.
+    const brainView = createBrainView(ctx)
+    ctx.add(SettingsPage, {
+      id: "uebersicht",
+      icon: "brain",
+      get title() {
+        return ctx.t("brain.settings.title")
+      },
+      get entries() {
+        return [
+          { id: "brain-show", title: ctx.t("brain.settings.show"), keywords: "brain block sidebar seitenleiste second" },
+          { id: "brain-vault", title: ctx.t("brain.settings.vault"), keywords: "vault ordner pfad folder path obsidian" },
+          { id: "brain-clarify", title: ctx.t("brain.settings.clarify"), keywords: "offene fragen open questions clarify" },
+          { id: "brain-prefixes", title: ctx.t("brain.settings.prefixes"), keywords: "routinen präfix prefix automationen" },
+          { id: "brain-guard", title: ctx.t("brain.settings.guard"), keywords: "wächter guard schreiben write brain-chat" },
+          { id: "brain-chats", title: ctx.t("brain.settings.chats"), keywords: "chats anzahl number" },
+        ]
+      },
+      render: () => <BrainSettings ctx={ctx} onSaved={brainView.reload} />,
+    })
+    // Kein Kurzbefehl: mod+shift+b ist in der App belegt (Seitenleiste ein/aus).
+    ctx.add(
+      Command,
+      (): Command => ({
+        id: "brain.new",
+        title: ctx.t("brain.command.new"),
+        description: ctx.t("brain.command.new.description"),
+        group: ctx.t("command.group"),
+        keywords: "brain second chat neu new frage question",
+        section: "navigation",
+        run: () => void brainView.newChat(),
+      }),
+    )
+
     // Menü für Startseite, Automatisierungen, Einstellungen (nur Seitenleiste; in der Titelleiste per CSS ausgeblendet).
     ctx.add(
       TitlebarItem,
@@ -947,6 +988,7 @@ export default Plugin.define({
       runs.stop()
       stopNav()
       weekBar.stop()
+      brainView.stop()
       vcs.dispose()
       if (typeof document !== "undefined") document.removeEventListener("dragend", endDrag, true)
       clearInterval(poll)

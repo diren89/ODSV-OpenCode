@@ -17,7 +17,7 @@ git --version
 ```
 
 - OpenCode Desktop muss installiert sein. Fehlt es, auf https://opencode.ai verweisen und abbrechen.
-- Version deutlich anders als 2.4.x (getestet: 2.4.4): dem Nutzer sagen, dass Seitenleisten-Teile eventuell nicht greifen. Installieren geht trotzdem.
+- Version deutlich anders als 2.4.x (getestet: 2.4.4 bis 2.5.0): dem Nutzer sagen, dass Seitenleisten-Teile eventuell nicht greifen. Installieren geht trotzdem.
 - Node/npm wird nicht gebraucht, `dist/` enthält den fertigen Build.
 
 ## Schritt 2 – Klonen
@@ -72,6 +72,14 @@ Erwartet wird `uebersicht` mit `features.gui: true` und `state.status: active`. 
 - **Einstellungen › Allgemein › Interface layout = „Inbox“**. Nur dann greift die Seitenleiste.
 - Optional: **Einstellungen › Benachrichtigungen** › Systemmeldungen für „Agent“, damit die 2-Minuten-Erinnerung als Systemmeldung erscheint.
 - Optional: **Token-Verbrauch (⌘⇧K) › Wochenbudget** eintragen. Die Leiste unten in der Seitenleiste nutzt den Wert.
+
+## Schritt 5b – Second Brain (nur auf Wunsch des Nutzers)
+
+Frage den Nutzer, ob er einen Obsidian-Vault mit `_CLAUDE.md` als Second Brain nutzt. Nur dann:
+
+1. `agents/brain-*.md` nach `~/.config/opencode/agents/` kopieren. Vorhandene Dateien gleichen Namens nicht überschreiben, ohne zu fragen.
+2. Modelle in den drei Dateien prüfen: `model: litellm/…`. Gibt es beim Nutzer keinen Provider `litellm` oder diese Modelle, ihn fragen und anpassen.
+3. Dem Nutzer sagen: In OpenCode **Einstellungen › ODSV-OpenCode › Vault-Pfad** eintragen. Den Pfad nicht selbst raten.
 
 ## Schritt 6 – Bericht
 

@@ -14,7 +14,7 @@ export interface SubSession {
   agent?: string
   title?: string
   outcome?: "succeeded" | "failed" | "interrupted"
-  time: { created: number; updated: number; busy?: number }
+  time: { created: number; updated: number; busy?: number; idle?: number; viewed?: number }
 }
 
 export interface SubNode {
@@ -28,6 +28,10 @@ export interface SubNode {
   created: number
   updated: number
   busy?: number
+  /** Ende des letzten Laufs (ms), falls bekannt. */
+  idle?: number
+  /** Zuletzt angesehen (ms), falls bekannt. */
+  viewed?: number
 }
 
 export const MAX_DEPTH = 3
@@ -75,7 +79,7 @@ export function buildSubTrees(
       for (const { kid, status } of kids) {
         if (seen.has(kid.id)) continue
         seen.add(kid.id)
-        out.push({ id: kid.id, parentID: parent, depth, agent: kid.agent, title: kid.title, status, created: kid.time.created, updated: kid.time.updated, busy: kid.time.busy })
+        out.push({ id: kid.id, parentID: parent, depth, agent: kid.agent, title: kid.title, status, created: kid.time.created, updated: kid.time.updated, busy: kid.time.busy, idle: kid.time.idle, viewed: kid.time.viewed })
         if (depth < maxDepth) walk(kid.id, depth + 1)
       }
     }
@@ -83,6 +87,45 @@ export function buildSubTrees(
     if (out.length > 0) result.set(root, out)
   }
   return result
+}
+
+// ── Fertige ausblenden ─────────────────────────────────────────────
+
+/** Fertige (erfolgreich/ruhend) bleiben höchstens so lange sichtbar. */
+export const DONE_VISIBLE_MS = 10 * 60_000
+
+/** Zeitpunkt, ab dem ein Knoten als „fertig“ gilt: Ende des Laufs, sonst letzte Änderung. */
+const finishedAt = (node: Pick<SubNode, "idle" | "updated">) => node.idle ?? node.updated
+
+/**
+ * Ist ein Subagent noch sichtbar?
+ * - wartend und laufend: immer
+ * - fehlgeschlagen: bis angesehen (der Subagent selbst oder die Haupt-Sitzung nach dem Fehler)
+ * - fertig/ruhend: bis angesehen, höchstens `DONE_VISIBLE_MS` nach dem Ende
+ * `rootViewed`: wann die Haupt-Sitzung zuletzt angesehen wurde.
+ */
+export function isVisible(node: SubNode, now: number, rootViewed?: number): boolean {
+  if (node.status === "waiting" || node.status === "running") return true
+  const end = finishedAt(node)
+  const seen = Math.max(node.viewed ?? 0, rootViewed ?? 0) >= end
+  if (node.status === "failed") return !seen
+  return !seen && now - end < DONE_VISIBLE_MS
+}
+
+/**
+ * Teilt die Knoten einer Haupt-Sitzung in sichtbare und ausgeblendete. Ein Elternknoten bleibt sichtbar, solange eines
+ * seiner Kinder sichtbar ist (sonst hinge das Kind ohne Bezug). `showAll`: alles zeigen („+ N fertig“ angeklickt).
+ */
+export function splitVisible(nodes: readonly SubNode[], now: number, rootViewed?: number, showAll = false): { shown: SubNode[]; hidden: number } {
+  if (showAll) return { shown: [...nodes], hidden: 0 }
+  const keep = new Set(nodes.filter((node) => isVisible(node, now, rootViewed)).map((node) => node.id))
+  const byID = new Map(nodes.map((node) => [node.id, node]))
+  for (const id of [...keep]) {
+    let parent = byID.get(id)?.parentID
+    while (parent && byID.has(parent) && !keep.has(parent)) (keep.add(parent), (parent = byID.get(parent)!.parentID))
+  }
+  const shown = nodes.filter((node) => keep.has(node.id))
+  return { shown, hidden: nodes.length - shown.length }
 }
 
 export interface Summary {

@@ -235,9 +235,9 @@ export const inboxCss = (currentLabel: string, searchLabel = "Suche") => `
   color: var(--v2-text-text-faint);
 }
 /* Läufe: Name der Zeile 2 durch „Hauptprojekt › Lauf“ ersetzen – der App-Text bleibt im DOM (font-size 0), die Zeichenkette kommt aus dem Attribut. */
-[data-slot=sidebar-inbox] [data-slot=sidebar-inbox-item][data-ueb-run] span.truncate { font-size: 0; }
+[data-slot=sidebar-inbox] [data-slot=sidebar-inbox-item][data-ueb-run] > span.ps-6 span.truncate[data-ueb-run-label] { font-size: 0; }
 /* attr() liest das Attribut am Pseudo-Element-Besitzer (dem Span), nicht an der Zeile: der Beobachter setzt es deshalb am Span (data-ueb-run-label). */
-[data-slot=sidebar-inbox] [data-slot=sidebar-inbox-item] span.truncate[data-ueb-run-label]::before { content: attr(data-ueb-run-label); font-size: 13px; }
+[data-slot=sidebar-inbox] [data-slot=sidebar-inbox-item] > span.ps-6 span.truncate[data-ueb-run-label]::before { content: attr(data-ueb-run-label); font-size: 13px; }
 [data-slot=sidebar-inbox] [data-slot=sidebar-inbox-item][data-ueb-group-head]:first-child { margin-top: 20px; }
 /* 9) Subagenten unter der Haupt-Sitzung (gui/sidebar-subagents.tsx): eigene Knoten auf Abschnittsebene. Damit sie im Flex-Fluss des
    Abschnitts neben den Zeilen liegen und per order sortiert werden, wird der Zeilencontainer der App aufgelöst; der Abstand zwischen
@@ -261,6 +261,10 @@ export const inboxCss = (currentLabel: string, searchLabel = "Suche") => `
 .uebersicht-sub-toggle:hover { color: var(--v2-text-text-base); }
 .uebersicht-sub-toggle:focus-visible, .uebersicht-sub-item:focus-visible { outline: 2px solid var(--v2-border-border-focus); outline-offset: -2px; }
 .uebersicht-sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* „+ N fertig“: ausgeblendete fertige Subagenten wieder zeigen. Dezent, unter dem Aufklapper. */
+.uebersicht-sub-more { display: block; margin: 0 0 2px; padding: 0 0 0 calc(24px + 18px); border: 0; background: none; font: inherit; font-size: 11px; line-height: 18px; color: var(--v2-text-text-faint); cursor: pointer; text-align: start; }
+.uebersicht-sub-more:hover { color: var(--v2-text-text-base); text-decoration: underline; }
+.uebersicht-sub-more:focus-visible { outline: 2px solid var(--v2-border-border-focus); outline-offset: 1px; border-radius: 4px; }
 .uebersicht-sub-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .uebersicht-sub-list > li { padding-inline-start: calc(var(--ueb-depth, 0) * 12px); min-width: 0; }
 .uebersicht-sub-item {

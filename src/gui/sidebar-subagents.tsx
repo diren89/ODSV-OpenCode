@@ -13,7 +13,7 @@ import type { Plugin } from "@opencode/plugin/gui"
 import type { definition } from "./definition.ts"
 import { duration, runStart, throttle } from "../orchestra.ts"
 import { sessionIdOf } from "../sidebar-groups.ts"
-import { createSubagentLoader, summarize, summaryStatus, summaryText, toggleOpen, type SubNode, type SubSession, type SubStatus } from "../sidebar-subagents.ts"
+import { createSubagentLoader, splitVisible, summarize, summaryStatus, summaryText, toggleOpen, type SubNode, type SubSession, type SubStatus } from "../sidebar-subagents.ts"
 
 type Ctx = Parameters<Plugin.Setup<typeof definition>>[0]
 export const SUB_ATTR = "data-ueb-sub"
@@ -46,7 +46,7 @@ export function createSubagentsView(ctx: Ctx, deps: { open: (id: string) => void
   const loader = createSubagentLoader({
     fetchPage: async (cursor) => {
       const page = await ctx.client.session.list({ limit: 200, archived: false, cursor })
-      const data: SubSession[] = page.data.map((info) => ({ id: info.id, parentID: info.parentID, agent: info.agent, title: info.title, outcome: info.outcome, time: { created: info.time.created, updated: info.time.updated, busy: info.time.busy } }))
+      const data: SubSession[] = page.data.map((info) => ({ id: info.id, parentID: info.parentID, agent: info.agent, title: info.title, outcome: info.outcome, time: { created: info.time.created, updated: info.time.updated, busy: info.time.busy, idle: info.time.idle, viewed: info.time.viewed } }))
       return { data, cursor: { next: typeof page.cursor.next === "string" ? page.cursor.next : null } }
     },
     active: () => ctx.client.session.active().then((result) => Object.keys(result)),
@@ -103,14 +103,20 @@ export function createSubagentsView(ctx: Ctx, deps: { open: (id: string) => void
   const timeOf = (node: SubNode) => (node.status === "running" ? duration(now() - runStart({ created: node.created, busy: node.busy })) : relative(node.updated))
 
   const Block = (props: { id: string }) => {
-    const nodes = createMemo(() => trees().get(props.id) ?? [])
+    const all = createMemo(() => trees().get(props.id) ?? [])
+    // Fertige ausblenden: laufend/wartend immer, Fehler bis angesehen, fertige bis angesehen bzw. höchstens 10 Min.
+    // „+ N fertig“ blendet sie für diese Sitzung wieder ein (nur bis zum nächsten Neustart, nicht gespeichert).
+    const [showAll, setShowAll] = createSignal(false)
+    const rootViewed = () => server()?.data.session.get(props.id)?.time.viewed
+    const split = createMemo(() => splitVisible(all(), now(), rootViewed(), showAll()))
+    const nodes = () => split().shown
     const summary = createMemo(() => summarize(nodes()))
     const opened = () => store.value.subOpen.includes(props.id)
     const listId = `ueb-sub-${props.id}`
     const status = () => summaryStatus(summary())
     const text = () => summaryText(summary(), (key, count) => ctx.plural(key, count))
     return (
-      <Show when={nodes().length > 0}>
+      <Show when={all().length > 0}>
         <button
           type="button"
           class="uebersicht-sub-toggle"
@@ -126,6 +132,11 @@ export function createSubagentsView(ctx: Ctx, deps: { open: (id: string) => void
           <span class="uebersicht-ring" data-status={status()} role="img" aria-label={label(`orch.status.${status()}`)} />
           <span class="uebersicht-sub-text">{text()}</span>
         </button>
+        <Show when={split().hidden > 0}>
+          <button type="button" class="uebersicht-sub-more" onClick={() => setShowAll(true)}>
+            {ctx.plural("sub.hidden", split().hidden)}
+          </button>
+        </Show>
         <Show when={opened()}>
           <ul class="uebersicht-sub-list" id={listId} role="list">
             <For each={nodes()}>
@@ -193,7 +204,10 @@ export function createSubagentsView(ctx: Ctx, deps: { open: (id: string) => void
     if (loader.setVisible([...ids.keys()])) recompute()
     const current = trees()
     for (const [id, row] of ids) {
-      if ((current.get(id)?.length ?? 0) > 0) place(id, row)
+      const nodes = current.get(id) ?? []
+      // Nur, wenn mindestens ein Subagent sichtbar ist; sonst kein Aufklapper (fertige sind dann ausgeblendet).
+      const rootViewed = server()?.data.session.get(id)?.time.viewed
+      if (nodes.length > 0 && splitVisible(nodes, Date.now(), rootViewed).shown.length > 0) place(id, row)
       else drop(id)
     }
     for (const id of [...entries.keys()]) if (!ids.has(id)) drop(id)

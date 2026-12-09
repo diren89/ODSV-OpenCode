@@ -20,7 +20,9 @@ export const SECTION_ATTR = "data-ueb-section"
 
 const SECTION = "[data-slot=sidebar-inbox] [role=group]"
 const ROW = "[data-slot=sidebar-inbox-item]"
-const PROJECT_LABEL = "span.truncate"
+// Projektname = Zeile 2 der Zeile (der Span in der eingerückten Zeile `ps-6`). NICHT der erste `span.truncate`: Das ist der
+// Sitzungstitel in Zeile 1 (gleiche Klasse). Fehlgriff in 0.5.8: Titel wurde durch „Hauptprojekt › Lauf“ ersetzt.
+const PROJECT_LABEL = ":scope > span.ps-6 span.truncate"
 /** Aktuell: gesetzt von inbox-current.ts. */
 const CURRENT = "data-ueb-current"
 
@@ -79,14 +81,17 @@ export function watchSidebarGroups(initial: Source, hooks: Hooks = {}): Handle &
         rows.forEach(clean)
         continue
       }
+      const key = sectionKey(section)
       const inputs: RowInput[] = rows.map((row, index) => ({
         index,
         sessionID: sessionIdOf(row.getAttribute("data-focus-key")),
         label: row.querySelector(PROJECT_LABEL)?.textContent ?? undefined,
-        current: row.hasAttribute(CURRENT),
+        // „Aktuell“ gibt es nur im Abschnitt „Zuletzt“ (inbox-current markiert zwar jede frisch fertige Zeile, das CSS zeigt den
+        // Bereich aber nur dort). In anderen Abschnitten – v. a. „In Arbeit“ – zählt die Markierung nicht, sonst würden Läufe dort
+        // nie eingeklappt und bekämen eine eigene Überschrift.
+        current: key === "recent" && row.hasAttribute(CURRENT),
         status: row.getAttribute("data-status") ?? undefined,
       }))
-      const key = sectionKey(section)
       const planned = planSectionRuns(inputs, source.mode === "groups" ? source.lookup : NO_LOOKUP, source.mode === "groups" ? { ...source.options, section: key } : { collapseRuns: false })
       blocks.set(section, planned.runs)
       for (const item of planned.rows) {

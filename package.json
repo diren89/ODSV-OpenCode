@@ -1,20 +1,22 @@
 {
   "name": "uebersicht",
-  "version": "0.5.8",
+  "version": "0.7.1",
   "displayName": "ODSV-OpenCode",
   "description": "ODSV-OpenCode: Projektübersicht, Token-Verbrauch, ODSV-Theme und aufgeräumte Seitenleiste für OpenCode Desktop",
   "private": true,
   "type": "module",
   "exports": {
+    ".": "./src/server.ts",
     "./gui-experimental": "./dist/gui-experimental.cjs"
   },
   "scripts": {
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "extract-odsv": "node scripts/extract-odsv.mjs",
-    "test": "node --test --conditions=browser --experimental-strip-types src/status.test.ts src/sections.test.ts src/inbox-current.test.ts src/vcs.test.ts src/theme.test.ts src/usage.test.ts src/usage-data.test.ts src/usage-view.test.ts src/odsv-scope.test.ts src/orchestra.test.ts src/orchestra-nav.test.ts src/litellm.test.ts src/week-reactive.test.ts src/project-tree.test.ts src/home-children.test.ts src/sidebar-groups.test.ts src/sidebar-subagents.test.ts src/sidebar-runs.test.ts",
+    "test": "node --test --conditions=browser --experimental-strip-types src/status.test.ts src/sections.test.ts src/inbox-current.test.ts src/vcs.test.ts src/theme.test.ts src/usage.test.ts src/usage-data.test.ts src/usage-view.test.ts src/odsv-scope.test.ts src/orchestra.test.ts src/orchestra-nav.test.ts src/litellm.test.ts src/week-reactive.test.ts src/project-tree.test.ts src/home-children.test.ts src/sidebar-groups.test.ts src/sidebar-subagents.test.ts src/sidebar-runs.test.ts src/brain-guard.test.ts src/brain-guard-hook.test.ts src/brain-guard-server.test.ts src/brain-chat.test.ts src/brain-config.test.ts",
     "smoke": "node --conditions=browser scripts/setup-smoke.cjs",
-    "check": "tsc --noEmit && npm test && vite build && npm run smoke"
+    "check": "tsc --noEmit && npm test && vite build && npm run smoke",
+    "markup": "node --experimental-strip-types scripts/sidebar-markup-check.mjs"
   },
   "dependencies": {
     "@opencode/plugin": "2.4.0"
