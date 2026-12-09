@@ -1,6 +1,6 @@
 {
   "name": "uebersicht",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "displayName": "ODSV-OpenCode",
   "description": "ODSV-OpenCode: Projektübersicht, Token-Verbrauch, ODSV-Theme und aufgeräumte Seitenleiste für OpenCode Desktop",
   "private": true,

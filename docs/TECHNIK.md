@@ -119,11 +119,11 @@ Befehl „ODSV-OpenCode: Orchestrierung“, Kürzel `mod+shift+j` (im App-Bundle
 
 ## Second Brain: Block in der Seitenleiste (ab 0.7.0)
 
-Ein Block „Second Brain“ steht in der Seitenleiste **über „In Arbeit“** (letztes Kind der Inbox mit `order: 0`, siehe `src/gui/brain-style.ts`; eingehängt wie die Wochenleiste, mit MutationObserver). Er zeigt:
+Ein Block „Second Brain“ ist in der Seitenleiste **fest ganz oben angepinnt** (vor allen Abschnitten, bleibt beim Scrollen der Inbox oben) (letztes Kind der Inbox, `order: -1000000` und `position: sticky`, siehe `src/gui/brain-style.ts`; eingehängt wie die Wochenleiste, mit MutationObserver). Er zeigt:
 
 - **Routinen:** „Routinen: N aktiv · nächste HH:MM“, Fehler rot mit Wort (`fehlgeschlagen`), Verspätungen gelb mit Wort. Quelle sind die bestehenden Automationen (`experimental.automation.list`), gefiltert nach Namenspräfix (Standard `Brain:`, einstellbar mit `brainGuard.routinePrefixes`), Ordner im Vault oder ein Ordner „Second Brain“ im Pfad. Klick öffnet eine **nur lesbare** Liste (Zeitplan, nächster und letzter Lauf, Ergebnis).
 - **Chats:** die jüngsten 5 (einstellbar 1–10) Wurzelsitzungen mit dem Agenten `brain-chat` im Vault. Status wie in der Seitenleiste (wartet, läuft, fertig, ruhend), nie nur Farbe. Menü je Chat: Umbenennen, „Ergebnis ablegen und archivieren“ (sendet den festen Prompt, archiviert erst auf Klick im Hinweis), Archivieren. „Alle Chats …“: Dialog mit Tabs Aktiv/Archiviert, Suche, Wiederherstellen. „+ Neuer Chat“ und Befehl „Neuer Brain-Chat“ (kein Kurzbefehl: `mod+shift+b` ist von der App belegt).
-- **Schnell-Eingabe:** Enter sendet an den zuletzt genutzten aktiven Chat und öffnet ihn; ⌘Enter oder fehlender Chat legt einen neuen an (Titel = Anfang der Frage).
+- **Schnell-Eingabe:** Enter sendet an den zuletzt genutzten aktiven Chat und öffnet ihn; ⌘Enter oder fehlender Chat legt einen neuen an. Neue Chats bekommen ihren Namen automatisch: OpenCode erzeugt ihn nach der ersten Nachricht (bis dahin „Neuer Chat“). Umbenennen geht im Menü ⋯.
 - **Inbox:** Brain-Chats werden dort ausgeblendet (Attribut `data-ueb-brain`, nur die Zeile; Zähler und Erinnerung „wartet“ bleiben). Wartende Brain-Chats zählen weiter im Titelleisten-Zähler.
 - **Einstellungen** (Seite „ODSV-OpenCode“): Block anzeigen, Vault-Pfad (nur speichern, wenn der Ordner existiert und `_CLAUDE.md` enthält), Datei für offene Fragen, Routinen-Präfixe, Wächter an/aus, Anzahl Chats. Es gibt **eine** Quelle für den Vault-Pfad: `~/.config/opencode/odsv-opencode.json` (`brainGuard.vault`), gelesen und geschrieben vom Hauptprozess (`src/brain-main.ts`). Ohne Pfad zeigt der Block nur „Second Brain einrichten“.
 

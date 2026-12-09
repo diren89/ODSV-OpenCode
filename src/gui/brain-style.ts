@@ -7,9 +7,15 @@ export const brainCss = `
 /* Brain-Chats gehören in den Brain-Block, nicht in die Inbox. Ihre Zeilen bleiben im DOM (Tastaturnavigation der App unverändert). */
 [data-slot=sidebar-inbox] [data-slot=sidebar-inbox-item][data-ueb-brain] { display: none; }
 
-/* Brain-Block: letztes Kind der Inbox (brain-view.tsx). order 0 wie „Erfordert Aufmerksamkeit“, das im DOM früher steht und deshalb davor bleibt;
-   „In Arbeit“ hat order 1 (inbox-style.ts) und folgt. Das Raster der Seitenleiste bleibt unberührt (feste Zeilennummern); der Block scrollt mit der Inbox. */
-[data-slot=sidebar-inbox] > [${BRAIN_NODE_ATTR}] { order: 0; flex: none; min-width: 0; }
+/* Brain-Block: letztes Kind der Inbox (brain-view.tsx), per order ganz nach oben. Das Raster der Seitenleiste bleibt unberührt. */
+/* Fest oben angepinnt: vor allen Abschnitten (order −1 000 000, kleiner als jede Zeilen-/Abschnitts-order) und beim Scrollen der Inbox
+   oben haftend (sticky). Hintergrund der Seitenleiste, damit darunter scrollende Zeilen nicht durchscheinen. */
+[data-slot=sidebar-inbox] > [${BRAIN_NODE_ATTR}] {
+  order: -1000000; flex: none; min-width: 0;
+  position: sticky; top: 0; z-index: 5;
+  background: var(--v2-background-bg-base, var(--background-base, transparent));
+}
+[data-slot=sidebar-inbox] > [${BRAIN_NODE_ATTR}] .uebersicht-brain { margin-top: 0; border-top: 0; border-bottom: 1px solid var(--v2-border-border-base, var(--v2-border-border-muted)); }
 
 .uebersicht-brain { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding: 10px 0 10px; border-top: 1px solid var(--v2-border-border-base, var(--v2-border-border-muted)); }
 .uebersicht-brain-head { display: flex; align-items: center; gap: 6px; min-height: 22px; padding-inline: 8px 2px; }

@@ -10,7 +10,7 @@ Plugin und Theme für **OpenCode Desktop** (getestet mit v2.4.4 bis 2.5.0), gest
 | **Token-Verbrauch**: laufende Woche, Tage, größte Verbraucher, Wochenbudget. Diagramme aus ODSV. | ⌘⇧K |
 | **Aufgeräumte Seitenleiste**: Buttons oben, Abschnitt „Aktuell“, Sitzungen nach Projekt gruppiert. Läufe und Subagenten klappbar unter ihrer Sitzung. Menü ☰ und Wochenleiste unten. | Layout „Inbox“ |
 | Zähler für wartende Sitzungen und Erinnerung nach 2 Minuten | Titelleiste / Systemmeldung |
-| **Second Brain** (optional): Block in der Seitenleiste mit Routinen-Status, Chats, Schnell-Eingabe und Archiv. Ein Wächter schützt den Vault (keine neuen Ordner, `raw/` nur neu, `Logs/` nur anhängen). | Einstellungen › ODSV-OpenCode |
+| **Second Brain** (optional): fest oben angepinnter Block in der Seitenleiste mit Routinen-Status, Chats, Schnell-Eingabe und Archiv. Ein Wächter schützt den Vault (keine neuen Ordner, `raw/` nur neu, `Logs/` nur anhängen). | Einstellungen › ODSV-OpenCode |
 
 ## Installation mit einem Prompt
 

@@ -19,7 +19,6 @@ import {
   SAVE_PROMPT,
   selectChats,
   summarizeRoutines,
-  titleFromQuestion,
   type Automation,
   type BrainSession,
   type Chat,
@@ -150,7 +149,9 @@ export function createBrainView(ctx: Ctx): BrainView {
     const dir = vault()
     if (!dir) return void ctx.layout.settings("uebersicht")
     try {
-      const info = await ctx.client.session.create({ agent: CHAT_AGENT, location: { directory: dir }, title: title || ctx.t("brain.chat.untitled") })
+      // Ohne Titel anlegen: OpenCode erzeugt nach der ersten Nachricht automatisch einen passenden Namen (Titel-Agent).
+      // Bis dahin zeigt der Block den Platzhalter („Neuer Chat …“ bzw. den Anfang der Frage).
+      const info = await ctx.client.session.create({ agent: CHAT_AGENT, location: { directory: dir }, ...(title ? { title } : {}) })
       void loadSessions()
       return info.id
     } catch (error) {
@@ -171,7 +172,8 @@ export function createBrainView(ctx: Ctx): BrainView {
   }
   const newChat = async (text?: string) => {
     const question = text?.trim() ?? ""
-    const id = await create(titleFromQuestion(question))
+    // Titel nicht selbst setzen: Ein gesetzter Titel unterdrückt den automatisch erzeugten Namen.
+    const id = await create("")
     if (!id) return
     if (question && !(await send(id, question))) return open(id)
     open(id)

@@ -92,7 +92,8 @@ const result = await page.evaluate(async () => {
   r.brain = {
     blockVisible: vis2(block),
     blockAboveWorking: top(block) < top(working),
-    blockBelowNeeds: top(block) > top(needs),
+    // Fest ganz oben: vor „Erfordert Aufmerksamkeit“ und allen anderen Abschnitten.
+    blockAboveNeeds: top(block) < top(needs),
     blockAboveRecent: top(block) < top(recent),
     waitRowHidden: !vis2(document.querySelector('[data-n="6"]')),
     workRowHidden: !vis2(document.querySelector('[data-n="7"]')),
@@ -100,6 +101,15 @@ const result = await page.evaluate(async () => {
     tops: { needs: top(needs), block: top(block), working: top(working), recent: top(recent), orders: [needs, block, working, recent].map((e) => getComputedStyle(e).order) },
     markedCount: document.querySelectorAll("[data-ueb-brain]").length,
   }
+  // Angepinnt: Nach dem Scrollen der Inbox bleibt der Block oben sichtbar (sticky).
+  const inbox = document.querySelector("[data-slot=sidebar-inbox]")
+  inbox.style.height = "300px"; inbox.style.overflowY = "auto"
+  const before = top(block)
+  inbox.scrollTop = 400
+  await new Promise((r) => setTimeout(r, 30))
+  r.brain.stickyAfterScroll = Math.abs(top(block) - inbox.getBoundingClientRect().top) < 2 && inbox.scrollTop > 0
+  r.brain.scrolled = { before, after: top(block), inboxTop: inbox.getBoundingClientRect().top, scrollTop: inbox.scrollTop }
+  inbox.scrollTop = 0
   hide.update(new Set())
   await new Promise((r) => setTimeout(r, 50))
   r.brain.releasedWaitRow = vis2(document.querySelector('[data-n="6"]'))
@@ -113,6 +123,6 @@ const ok =
   result.run.projectSize === "0px" && result.run.projectBefore.includes("haupt › lauf-a") &&
   result.main.titleSize !== "0px" && result.main.projectBefore === "none" &&
   result.workMainVisible && result.workRunHidden && result.recentRunVisible && result.recentOrderOk &&
-  result.brain.blockVisible && result.brain.blockAboveWorking && result.brain.blockBelowNeeds && result.brain.waitRowHidden && result.brain.workRowHidden && result.brain.markedCount === 2 && result.brain.releasedWaitRow
+  result.brain.blockVisible && result.brain.blockAboveWorking && result.brain.blockAboveNeeds && result.brain.stickyAfterScroll && result.brain.waitRowHidden && result.brain.workRowHidden && result.brain.markedCount === 2 && result.brain.releasedWaitRow
 console.log(ok ? "MARKUP_OK" : "MARKUP_FEHLER")
 process.exit(ok ? 0 : 1)
